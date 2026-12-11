@@ -1,7 +1,7 @@
 import os
 import time
 import math
-from typing import Dict, List, Optional
+from typing import Dict, List
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -127,7 +127,6 @@ FUNDS_ETFS_BONDS = [
     {"symbol": "MON100.NS", "name": "Motilal Oswal Nasdaq 100 ETF", "category": "Global ETF", "holdings": 101, "expense": "0.58%"},
 ]
 
-# Simple in-memory TTL cache to prevent Yahoo Finance rate-limiting
 _CACHE: Dict[str, Dict] = {}
 CACHE_TTL_SECONDS = 300
 
@@ -173,8 +172,21 @@ def fetch_historical_closes(tickers: List[str], period: str = "6mo") -> tuple[pd
 
 @app.get("/", response_class=HTMLResponse)
 async def serve_frontend():
-    html_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
-    with open(html_path, "r", encoding="utf-8") as f:
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    index_path = os.path.join(base_dir, "index.html")
+    target = index_path if os.path.exists(index_path) else os.path.join(base_dir, "indect.html")
+    with open(target, "r", encoding="utf-8") as f:
+        return HTMLResponse(
+            content=f.read(),
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
+
+
+@app.get("/indect", response_class=HTMLResponse)
+@app.get("/indect.html", response_class=HTMLResponse)
+async def serve_indect_simulation():
+    indect_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "indect.html")
+    with open(indect_path, "r", encoding="utf-8") as f:
         return HTMLResponse(
             content=f.read(),
             headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
@@ -234,10 +246,11 @@ async def get_market_overview():
         last_vol = float(v.iloc[-1]) if len(v) > 0 else 0
         vol_ratio = round(last_vol / avg_vol, 2) if avg_vol > 0 else 1.0
 
-        # Proxy for institutional split-order / block accumulation intensity
         inst_score = min(99, max(12, int(45 + (vol_ratio - 1.0) * 28 + abs(chg_1d) * 4)))
-        order_flow = "Institutional Accumulation" if (chg_1d > 0.4 and vol_ratio > 1.15) else (
-            "Block Distribution" if (chg_1d < -0.4 and vol_ratio > 1.15) else "Balanced Retail/Algo Flow"
+        order_flow = (
+            "Institutional Accumulation"
+            if (chg_1d > 0.4 and vol_ratio > 1.15)
+            else ("Block Distribution" if (chg_1d < -0.4 and vol_ratio > 1.15) else "Balanced Retail/Algo Flow")
         )
 
         equities.append({
@@ -266,7 +279,7 @@ async def get_funds_etfs(period: str = Query("3mo", enum=["1mo", "3mo", "6mo", "
         return cached
 
     syms = [item["symbol"] for item in FUNDS_ETFS_BONDS]
-    closes, volumes = fetch_historical_closes(syms, period=period)
+    closes, _ = fetch_historical_closes(syms, period=period)
 
     rows = []
     for item in FUNDS_ETFS_BONDS:
@@ -309,13 +322,6 @@ async def run_sector_monte_carlo(
     strategy: str = Query("max_sharpe", enum=["max_sharpe", "impulse_alpha", "inv_vol", "equal_weight"]),
     risk_profile: str = Query("balanced", enum=["conservative", "balanced", "aggressive"]),
 ):
-    """
-    Correlated Sector-by-Sector Monte Carlo Engine tailored for NSE:
-    - Cholesky-correlated shocks within each sector
-    - Drift anchored to 21D & 63D relative alpha vs sector index + volume impulse multiplier
-    - EWMA conditional volatility scaled by live India VIX regime
-    - Student's t (df=4) fat tails + Merton jump-diffusion impulse shocks
-    """
     target_sectors = (
         list(NIFTY_SECTORS.keys())
         if sector == "ALL"
@@ -333,15 +339,15 @@ async def run_sector_monte_carlo(
     if closes.empty:
         return JSONResponse(status_code=503, content={"error": "Market feed temporarily unavailable."})
 
-    # Live India VIX regime multiplier
     vix_level = 14.5
     if "^INDIAVIX" in closes.columns and len(closes["^INDIAVIX"].dropna()) > 0:
         vix_level = float(closes["^INDIAVIX"].dropna().iloc[-1])
     vix_regime_mult = float(np.clip(vix_level / 14.5, 0.80, 1.55))
 
+    risk_mult = 0.85 if risk_profile == "conservative" else (1.20 if risk_profile == "aggressive" else 1.0)
     dt = 1.0 / 252.0
     rng = np.random.default_rng()
-    df_t = 4.0  # Student's t degrees of freedom for NSE heavy tails
+    df_t = 4.0
     t_scale = math.sqrt((df_t - 2.0) / df_t)
 
     sector_summaries = []
@@ -365,7 +371,6 @@ async def run_sector_monte_carlo(
         if len(log_rets) < 40:
             continue
 
-        # Sector benchmark 21D & 63D log return for Relative Strength Alpha
         sec_ret_21 = 0.0
         sec_ret_63 = 0.0
         if sec_idx in closes.columns and len(closes[sec_idx].dropna()) >= 64:
@@ -373,10 +378,8 @@ async def run_sector_monte_carlo(
             sec_ret_21 = float(np.log(idx_s.iloc[-1] / idx_s.iloc[-22]))
             sec_ret_63 = float(np.log(idx_s.iloc[-1] / idx_s.iloc[-64]))
 
-        # Cholesky decomposition of intra-sector correlation matrix
         corr_matrix = log_rets.corr().fillna(0.0).values
         np.fill_diagonal(corr_matrix, 1.0)
-        # Ensure positive semi-definite
         eigvals, eigvecs = np.linalg.eigh(corr_matrix)
         eigvals = np.maximum(eigvals, 1e-6)
         corr_psd = eigvecs @ np.diag(eigvals) @ eigvecs.T
@@ -385,7 +388,6 @@ async def run_sector_monte_carlo(
         chol = np.linalg.cholesky(corr_psd)
 
         n_assets = len(syms)
-        # Generate correlated Student-t shocks: shape (horizon_days, num_paths, n_assets)
         z_indep = rng.standard_t(df=df_t, size=(horizon_days, num_paths, n_assets)) * t_scale
         z_corr = np.einsum("ij,tpj->tpi", chol, z_indep)
 
@@ -399,7 +401,6 @@ async def run_sector_monte_carlo(
 
             spot = float(s_prices.iloc[-1])
 
-            # 1. Drift & Impulse Factor (21D & 63D RS Alpha + Volume Surge)
             ret_21 = float(np.log(s_prices.iloc[-1] / s_prices.iloc[-22]))
             ret_63 = float(np.log(s_prices.iloc[-1] / s_prices.iloc[-64]))
             rs_alpha_annual = ((ret_21 - sec_ret_21) * (252.0 / 21.0) * 0.60) + (
@@ -412,21 +413,17 @@ async def run_sector_monte_carlo(
             vol_impulse = (recent_vol_3 / avg_vol_20) if avg_vol_20 > 0 else 1.0
             impulse_mult = float(np.clip(1.0 + (vol_impulse - 1.0) * 0.25, 0.85, 1.35))
 
-            # Dampened realistic annualized drift
             adj_mu = float(np.clip((0.55 * base_mu + 0.45 * rs_alpha_annual) * impulse_mult, -0.45, 0.75))
 
-            # 2. EWMA Conditional Volatility + India VIX Regime Scaling
             ewma_var = float(pd.Series(s_rets).ewm(span=20).var().iloc[-1])
-            ann_sigma = float(np.clip(math.sqrt(ewma_var * 252.0) * vix_regime_mult, 0.12, 0.85))
+            ann_sigma = float(np.clip(math.sqrt(ewma_var * 252.0) * vix_regime_mult * risk_mult, 0.12, 0.85))
 
-            # 3. Merton Jump-Diffusion Impulse Parameters (historical >2.8 sigma days)
             daily_std = float(np.std(s_rets))
             jump_mask = np.abs(s_rets) > (2.8 * daily_std)
             jump_freq_annual = float(np.clip(np.mean(jump_mask) * 252.0, 0.5, 18.0))
             jump_mean = float(np.mean(s_rets[jump_mask])) if np.any(jump_mask) else 0.0
             jump_std = float(np.std(s_rets[jump_mask])) if np.sum(jump_mask) > 1 else daily_std * 1.5
 
-            # Vectorized path evolution: (horizon_days, num_paths)
             shocks = z_corr[:, :, idx_i]
             poisson_jumps = rng.poisson(jump_freq_annual * dt, size=(horizon_days, num_paths))
             jump_sizes = poisson_jumps * rng.normal(jump_mean, max(jump_std, 0.005), size=(horizon_days, num_paths))
@@ -438,28 +435,37 @@ async def run_sector_monte_carlo(
                 + jump_sizes
             )
             cum_log_growth = np.cumsum(daily_log_growth, axis=0)
-            price_paths = spot * np.exp(cum_log_growth)  # shape: (horizon_days, num_paths)
+            price_paths = spot * np.exp(cum_log_growth)
 
             terminal_prices = price_paths[-1, :]
             terminal_returns = ((terminal_prices - spot) / spot) * 100.0
 
-            min_possible_ret = float(np.percentile(terminal_returns, 5))    # 5th percentile floor
-            expected_ret = float(np.percentile(terminal_returns, 50))       # Median expected return
+            min_possible_ret = float(np.percentile(terminal_returns, 5))
+            expected_ret = float(np.percentile(terminal_returns, 50))
             mean_ret = float(np.mean(terminal_returns))
-            max_possible_ret = float(np.percentile(terminal_returns, 95))   # 95th percentile upside
+            max_possible_ret = float(np.percentile(terminal_returns, 95))
             win_prob = float(np.mean(terminal_returns > 0.0) * 100.0)
             cvar_95 = float(np.mean(terminal_returns[terminal_returns <= np.percentile(terminal_returns, 5)]))
 
             asymmetry = round(max_possible_ret / max(abs(min_possible_ret), 0.5), 2)
             sim_sharpe = round(expected_ret / max(float(np.std(terminal_returns)), 0.5), 2)
 
-            # Daily percentile fan & 12 sample paths for interactive charting
             p05_curve = [round(spot, 2)] + [round(float(x), 2) for x in np.percentile(price_paths, 5, axis=1)]
             p50_curve = [round(spot, 2)] + [round(float(x), 2) for x in np.percentile(price_paths, 50, axis=1)]
             p95_curve = [round(spot, 2)] + [round(float(x), 2) for x in np.percentile(price_paths, 95, axis=1)]
-            sample_paths = []
-            for p_i in range(min(14, num_paths)):
-                sample_paths.append([round(spot, 2)] + [round(float(x), 2) for x in price_paths[:, p_i]])
+            sample_paths = [
+                [round(spot, 2)] + [round(float(x), 2) for x in price_paths[:, p_i]]
+                for p_i in range(min(14, num_paths))
+            ]
+
+            if strategy == "impulse_alpha":
+                rank_score = expected_ret * 0.65 + (vol_impulse - 1.0) * 10.0
+            elif strategy == "inv_vol":
+                rank_score = expected_ret * 0.40 - ann_sigma * 15.0
+            elif strategy == "equal_weight":
+                rank_score = expected_ret
+            else:
+                rank_score = expected_ret * 0.50 + sim_sharpe * 0.50
 
             stock_entry = {
                 "symbol": sym.replace(".NS", ""),
@@ -479,6 +485,7 @@ async def run_sector_monte_carlo(
                 "simSharpe": sim_sharpe,
                 "annVolPct": round(ann_sigma * 100.0, 1),
                 "volumeImpulse": round(vol_impulse, 2),
+                "rankScore": round(rank_score, 3),
                 "fan": {
                     "days": list(range(0, horizon_days + 1)),
                     "p05": p05_curve,
@@ -489,129 +496,26 @@ async def run_sector_monte_carlo(
             }
             all_stock_results.append(stock_entry)
 
-            rank_score = expected_ret * 0.5 + sim_sharpe * 2.0 + (win_prob - 50.0) * 0.15
             if rank_score > sec_best_score:
                 sec_best_score = rank_score
-                sec_best_stock = stock_entry
+                sec_best_stock = stock_entry["symbol"]
 
         if sec_best_stock:
-            sec_stocks = [x for x in all_stock_results if x["sector"] == sec]
             sector_summaries.append({
                 "sector": sec,
-                "stockCount": len(sec_stocks),
-                "topPickSymbol": sec_best_stock["symbol"],
-                "topPickName": sec_best_stock["name"],
-                "topExpectedPct": sec_best_stock["expectedReturnPct"],
-                "topMaxPct": sec_best_stock["maxReturnPct"],
-                "topMinPct": sec_best_stock["minReturnPct"],
-                "topWinProbPct": sec_best_stock["winProbPct"],
-                "avgSectorExpectedPct": round(float(np.mean([x["expectedReturnPct"] for x in sec_stocks])), 2),
+                "topPick": sec_best_stock,
+                "topScore": round(sec_best_score, 2),
             })
 
-    # Apply Risk Profile Filtering
-    if risk_profile == "conservative":
-        eligible = [s for s in all_stock_results if s["winProbPct"] >= 54.0 and s["minReturnPct"] > -9.5]
-    elif risk_profile == "aggressive":
-        eligible = [s for s in all_stock_results if s["maxReturnPct"] >= 7.0]
-    else:
-        eligible = [s for s in all_stock_results if s["winProbPct"] >= 50.0]
-
-    if len(eligible) < 5:
-        eligible = sorted(all_stock_results, key=lambda x: x["simSharpe"], reverse=True)[:8]
-
-    # Rank & select top portfolio basket (1-2 leaders per sector when ALL is chosen, or top 6 in single sector)
-    if sector == "ALL":
-        eligible_sorted = sorted(eligible, key=lambda x: (x["simSharpe"] * 0.6 + x["expectedReturnPct"] * 0.4), reverse=True)
-        selected_basket = []
-        sector_counts: Dict[str, int] = {}
-        for st in eligible_sorted:
-            c = sector_counts.get(st["sector"], 0)
-            if c < 2 and len(selected_basket) < 10:
-                selected_basket.append(st)
-                sector_counts[st["sector"]] = c + 1
-    else:
-        selected_basket = sorted(
-            eligible, key=lambda x: (x["simSharpe"] * 0.6 + x["expectedReturnPct"] * 0.4), reverse=True
-        )[:6]
-
-    # Compute Portfolio Weights based on chosen strategy
-    raw_weights = []
-    for st in selected_basket:
-        if strategy == "max_sharpe":
-            w = max(st["simSharpe"], 0.1) ** 1.3
-        elif strategy == "impulse_alpha":
-            w = max(st["expectedReturnPct"], 0.2) * max(st["asymmetryRatio"], 0.3)
-        elif strategy == "inv_vol":
-            w = 1.0 / max(st["annVolPct"], 5.0)
-        else:  # equal_weight
-            w = 1.0
-        raw_weights.append(w)
-
-    total_w = sum(raw_weights) if sum(raw_weights) > 0 else 1.0
-    norm_weights = [w / total_w for w in raw_weights]
-
-    portfolio_rows = []
-    port_exp_ret = 0.0
-    port_min_ret = 0.0
-    port_max_ret = 0.0
-    total_deployed = 0.0
-
-    for st, weight in zip(selected_basket, norm_weights):
-        alloc_inr = capital * weight
-        qty = int(alloc_inr // st["spotPrice"])
-        actual_inr = round(qty * st["spotPrice"], 2)
-        total_deployed += actual_inr
-
-        exp_pnl = actual_inr * (st["expectedReturnPct"] / 100.0)
-        min_pnl = actual_inr * (st["minReturnPct"] / 100.0)
-        max_pnl = actual_inr * (st["maxReturnPct"] / 100.0)
-
-        port_exp_ret += weight * st["expectedReturnPct"]
-        port_min_ret += weight * st["minReturnPct"]
-        port_max_ret += weight * st["maxReturnPct"]
-
-        portfolio_rows.append({
-            "symbol": st["symbol"],
-            "name": st["name"],
-            "sector": st["sector"],
-            "weightPct": round(weight * 100.0, 1),
-            "spotPrice": st["spotPrice"],
-            "qty": qty,
-            "allocatedInr": actual_inr,
-            "minReturnPct": st["minReturnPct"],
-            "expectedReturnPct": st["expectedReturnPct"],
-            "maxReturnPct": st["maxReturnPct"],
-            "expectedPnlInr": round(exp_pnl, 2),
-            "minPnlInr": round(min_pnl, 2),
-            "maxPnlInr": round(max_pnl, 2),
-            "winProbPct": st["winProbPct"],
-        })
-
-    all_stock_results.sort(key=lambda x: x["expectedReturnPct"], reverse=True)
-    sector_summaries.sort(key=lambda x: x["topExpectedPct"], reverse=True)
-
+    all_stock_results.sort(key=lambda x: x["rankScore"], reverse=True)
     return {
-        "meta": {
-            "sector": sector,
-            "horizonDays": horizon_days,
-            "numPaths": num_paths,
-            "capital": capital,
-            "deployedCapital": round(total_deployed, 2),
-            "unallocatedCash": round(capital - total_deployed, 2),
-            "strategy": strategy,
-            "riskProfile": risk_profile,
-            "indiaVix": round(vix_level, 2),
-            "vixRegimeMult": round(vix_regime_mult, 2),
-        },
-        "portfolioSummary": {
-            "expectedReturnPct": round(port_exp_ret, 2),
-            "minReturnPct": round(port_min_ret, 2),
-            "maxReturnPct": round(port_max_ret, 2),
-            "expectedValueInr": round(capital * (1 + port_exp_ret / 100.0), 2),
-            "minValueInr": round(capital * (1 + port_min_ret / 100.0), 2),
-            "maxValueInr": round(capital * (1 + port_max_ret / 100.0), 2),
-        },
+        "vixLevel": round(vix_level, 2),
+        "vixRegimeMult": round(vix_regime_mult, 2),
+        "horizonDays": horizon_days,
+        "numPaths": num_paths,
+        "capital": capital,
+        "strategy": strategy,
+        "riskProfile": risk_profile,
         "sectorSummaries": sector_summaries,
-        "portfolio": portfolio_rows,
         "stocks": all_stock_results,
     }
