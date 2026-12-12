@@ -1192,6 +1192,23 @@
       activeTab: 'overview',
       vix: 14.85,
       liveSource: 'Baseline (11 Dec 2026 Close)',
+      liveOptionChain: {
+        'SENSEX': {
+          source: '11 Dec Close (Dhan)',
+          expiry: '2026-12-17',
+          strikes: {
+            '84000_CE': { ltp: 1071.65, oi: 271320 }, '84000_PE': { ltp: 373.65, oi: 580320 },
+            '84200_CE': { ltp: 937.50, oi: 57300 },  '84200_PE': { ltp: 438.40, oi: 119280 },
+            '84400_CE': { ltp: 810.20, oi: 110820 }, '84400_PE': { ltp: 514.15, oi: 146700 },
+            '84500_CE': { ltp: 755.00, oi: 265100 }, '84500_PE': { ltp: 554.75, oi: 298000 },
+            '84600_CE': { ltp: 698.00, oi: 166780 }, '84600_PE': { ltp: 598.95, oi: 176240 },
+            '84700_CE': { ltp: 645.35, oi: 178820 }, '84700_PE': { ltp: 645.60, oi: 131900 },
+            '84800_CE': { ltp: 594.35, oi: 138260 }, '84800_PE': { ltp: 696.45, oi: 67100 },
+            '85000_CE': { ltp: 503.00, oi: 330500 }, '85000_PE': { ltp: 800.75, oi: 126900 },
+            '85200_CE': { ltp: 419.00, oi: 60100 },  '85200_PE': { ltp: 918.50, oi: 9500 }
+          }
+        }
+      },
       flowDirection: 'bought',
       flowTimeframe: 'month',
       flowSearch: '',
@@ -2604,6 +2621,44 @@
         if (nifty) {
           document.getElementById('niftyPrice').textContent = nifty.price.toLocaleString('en-IN');
         }
+        // Pull real live Option Chain from DhanHQ v2 for all 5 indices
+        await Promise.all(BS_INDICES.map(async idx => {
+          try {
+            const expRes = await fetch('https://api.dhan.co/v2/optionchain/expirylist', {
+              method: 'POST',
+              headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'access-token': token, 'client-id': clientId },
+              body: JSON.stringify({ UnderlyingScrip: Number(idx.dhanId), UnderlyingSeg: 'IDX_I' })
+            });
+            if (!expRes.ok) return;
+            const expJson = await expRes.json();
+            const expiries = expJson && expJson.data;
+            if (!Array.isArray(expiries) || !expiries.length) return;
+            const nearExp = expiries[0];
+            const ocRes = await fetch('https://api.dhan.co/v2/optionchain', {
+              method: 'POST',
+              headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'access-token': token, 'client-id': clientId },
+              body: JSON.stringify({ UnderlyingScrip: Number(idx.dhanId), UnderlyingSeg: 'IDX_I', Expiry: nearExp })
+            });
+            if (!ocRes.ok) return;
+            const ocJson = await ocRes.json();
+            const oc = ocJson && ocJson.data && ocJson.data.oc;
+            if (!oc) return;
+            const strikes = {};
+            Object.entries(oc).forEach(([kStr, pair]) => {
+              const k = Math.round(parseFloat(kStr));
+              if (pair.ce && pair.ce.last_price > 0) {
+                strikes[`${k}_CE`] = { ltp: +pair.ce.last_price, iv: pair.ce.implied_volatility || null, oi: pair.ce.oi || 0 };
+              }
+              if (pair.pe && pair.pe.last_price > 0) {
+                strikes[`${k}_PE`] = { ltp: +pair.pe.last_price, iv: pair.pe.implied_volatility || null, oi: pair.pe.oi || 0 };
+              }
+            });
+            if (Object.keys(strikes).length > 0) {
+              state.liveOptionChain[idx.symbol] = { source: 'DhanHQ Live LTP', expiry: nearExp, strikes };
+              updated += Object.keys(strikes).length;
+            }
+          } catch (_) {}
+        }));
         return updated;
       } catch (_) {
         return 0;
@@ -2725,31 +2780,47 @@
       return x > 0 ? 1 - p : p;
     }
 
-    function calcBlackScholes(S, K, T, r, sigma, optType = 'CE') {
+    function calcBlackScholes(S, K, T, r, sigma, optType = 'CE', q = 0.0115) {
       if (T <= 1e-6 || sigma <= 1e-6) {
         const intr = optType === 'CE' ? Math.max(0, S - K) : Math.max(0, K - S);
         const del = optType === 'CE' ? (S > K ? 1 : 0) : (S < K ? -1 : 0);
-        return { price: Math.max(0.5, intr), delta: del, d2: 0 };
+        return { price: Math.max(0.05, intr), delta: del, d2: 0 };
       }
       const sqT = Math.sqrt(T);
-      const d1 = (Math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * sqT);
+      const d1 = (Math.log(S / K) + (r - q + 0.5 * sigma * sigma) * T) / (sigma * sqT);
       const d2 = d1 - sigma * sqT;
       if (optType === 'CE') {
         return {
-          price: Math.max(0.5, S * bsNormCdf(d1) - K * Math.exp(-r * T) * bsNormCdf(d2)),
-          delta: bsNormCdf(d1),
+          price: Math.max(0.05, S * Math.exp(-q * T) * bsNormCdf(d1) - K * Math.exp(-r * T) * bsNormCdf(d2)),
+          delta: Math.exp(-q * T) * bsNormCdf(d1),
           d2
         };
       }
       return {
-        price: Math.max(0.5, K * Math.exp(-r * T) * bsNormCdf(-d2) - S * bsNormCdf(-d1)),
-        delta: bsNormCdf(d1) - 1,
+        price: Math.max(0.05, K * Math.exp(-r * T) * bsNormCdf(-d2) - S * Math.exp(-q * T) * bsNormCdf(-d1)),
+        delta: Math.exp(-q * T) * (bsNormCdf(d1) - 1),
         d2
       };
     }
 
+    function calcImpliedVol(marketPrice, S, K, T, r, optType = 'CE', q = 0.0115) {
+      if (T <= 1e-6 || marketPrice <= 0) return null;
+      let vol = 0.18;
+      for (let i = 0; i < 25; i++) {
+        const bs = calcBlackScholes(S, K, T, r, vol, optType, q);
+        const diff = bs.price - marketPrice;
+        if (Math.abs(diff) < 0.05) return vol;
+        const sqT = Math.sqrt(T);
+        const d1 = (Math.log(S / K) + (r - q + 0.5 * vol * vol) * T) / (vol * sqT);
+        const vega = S * Math.exp(-q * T) * 0.3989422804 * Math.exp(-0.5 * d1 * d1) * sqT;
+        if (vega < 1e-4) break;
+        vol = Math.min(1.5, Math.max(0.04, vol - diff / vega));
+      }
+      return vol;
+    }
+
     function getMarketRegimeSummary() {
-      const vix = state.vix || 14.50;
+      const vix = state.vix || 14.85;
       if (vix < 13.5) return { name: 'Low-VIX Compression', bias: 'BUY_CHEAP', vixFactor: 1.04, desc: 'Quiet tape favors cheap gamma buyers' };
       if (vix <= 17.5) return { name: 'Low-VIX Mean Reversion', bias: 'SELL_RICH', vixFactor: 1.06, desc: 'Normal VRP supports selling inflated IV spikes' };
       if (vix <= 22.0) return { name: 'Elevated Vol Expansion', bias: 'SELL_RICH', vixFactor: 1.02, desc: 'Wide IV-RV spreads; hedge delta strictly' };
@@ -2762,15 +2833,15 @@
     function runBsScanner() {
       const univ = document.getElementById('bsUniverseFilter')?.value || 'all';
       const sigFilter = document.getElementById('bsSignalFilter')?.value || 'all';
-      const minGap = parseFloat(document.getElementById('bsMinGapFilter')?.value || '12');
-      const maxPrem = parseFloat(document.getElementById('bsMaxPremFilter')?.value || '1000');
+      const minGap = parseFloat(document.getElementById('bsMinGapFilter')?.value || '5');
+      const maxPrem = parseFloat(document.getElementById('bsMaxPremFilter')?.value || '1500');
       const dte = parseFloat(document.getElementById('bsDteFilter')?.value || '5');
       const query = (document.getElementById('bsSearchInput')?.value || '').trim().toLowerCase();
 
       const r_rf = 0.0722;
       const T = dte / 365.0;
       const regime = getMarketRegimeSummary();
-      const vixScale = (state.vix || 14.5) / 14.5;
+      const vixScale = (state.vix || 14.85) / 14.85;
 
       const assets = [
         ...BS_INDICES,
@@ -2782,63 +2853,93 @@
       ];
 
       const opportunities = [];
-      assets.forEach((a, idx) => {
+      assets.forEach(a => {
         if (univ !== 'all' && a.type !== univ) return;
         if (query && !a.symbol.toLowerCase().includes(query) && !a.name.toLowerCase().includes(query)) return;
 
-        const K = Math.round(a.price / a.strikeStep) * a.strikeStep;
-        const optType = a.change1d >= 0 ? 'CE' : 'PE';
-        const realVol = Math.max(0.10, a.sigma * vixScale);
+        const qYield = a.type === 'index' ? 0.0115 : 0.008;
+        const atmK = Math.round(a.price / a.strikeStep) * a.strikeStep;
+        const chain = state.liveOptionChain[a.symbol];
+        const realVol = Math.max(0.09, a.sigma * vixScale);
 
-        // Deterministic yet live-reactive IV dislocation seeded by symbol + current price tick
-        const hash = a.symbol.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-        const tickWave = Math.sin((a.price * 0.07) + hash * 0.31 + idx * 0.17);
-        const vrpBase = (regime.bias === 'SELL_RICH' ? 0.025 : -0.01) + tickWave * 0.055;
-        const liveVol = Math.max(0.08, realVol + vrpBase);
+        // Scan ATM and +/- 1 strike for both CE and PE when real chain exists, else ATM directional
+        const candidatePairs = chain
+          ? [
+              { K: atmK, optType: 'CE' },
+              { K: atmK, optType: 'PE' },
+              { K: atmK + a.strikeStep, optType: 'CE' },
+              { K: atmK - a.strikeStep, optType: 'PE' }
+            ]
+          : [{ K: atmK, optType: a.change1d >= 0 ? 'CE' : 'PE' }];
 
-        const fair = calcBlackScholes(a.price, K, T, r_rf, realVol, optType);
-        const live = calcBlackScholes(a.price, K, T, r_rf, liveVol, optType);
-        const gapPct = ((live.price - fair.price) / Math.max(fair.price, 1)) * 100;
+        candidatePairs.forEach(({ K, optType }) => {
+          let chainDte = dte;
+          if (chain && chain.expiry) {
+            const expMs = new Date(chain.expiry + 'T15:30:00+05:30').getTime();
+            const nowMs = Date.now();
+            if (expMs > nowMs) chainDte = Math.max(0.5, +((expMs - nowMs) / 86400000).toFixed(1));
+          }
+          const effT = chainDte / 365.0;
+          const fair = calcBlackScholes(a.price, K, effT, r_rf, realVol, optType, qYield);
 
-        if (Math.abs(gapPct) < minGap) return;
-        if (live.price > maxPrem || live.price < 5) return;
+          const quote = chain && chain.strikes && chain.strikes[`${K}_${optType}`];
+          let livePrice, liveVol, priceSource;
 
-        const signal = gapPct > 0 ? 'SELL_RICH' : 'BUY_CHEAP';
-        if (sigFilter !== 'all' && signal !== sigFilter) return;
+          if (quote && quote.ltp > 0) {
+            livePrice = quote.ltp;
+            const solvedIv = quote.iv ? quote.iv / 100 : calcImpliedVol(livePrice, a.price, K, effT, r_rf, optType, qYield);
+            liveVol = solvedIv || realVol;
+            priceSource = chain.source;
+          } else {
+            // VIX-calibrated model estimate (no synthetic sine wave)
+            const vixIv = Math.max(0.09, (state.vix || 14.85) / 100 * (a.type === 'stock' ? Math.max(1.15, a.sigma / 0.1485) : 1.0));
+            const skewAdj = K < a.price ? 0.012 : (K > a.price ? -0.006 : 0.005);
+            liveVol = Math.max(0.08, vixIv + skewAdj);
+            livePrice = calcBlackScholes(a.price, K, effT, r_rf, liveVol, optType, qYield).price;
+            priceSource = 'BS Model Est';
+          }
 
-        // Probability of Profit (PoP) combining Black-Scholes N(d2), gap magnitude, and market condition alignment
-        const bsTouchProb = optType === 'CE' ? bsNormCdf(fair.d2) : bsNormCdf(-fair.d2);
-        const baseConvEdge = 52 + Math.min(22, Math.abs(gapPct) * 0.55);
-        const regimeBonus = (signal === regime.bias ? 6.5 : -2.5);
-        const flowAligned = (signal === 'SELL_RICH' && a.orderFlow.includes('Balanced')) || (signal === 'BUY_CHEAP' && a.instIntensity >= 70);
-        const flowBonus = flowAligned ? 4.0 : 0.5;
-        const pop = Math.min(89.5, Math.max(38.0, (baseConvEdge + regimeBonus + flowBonus) * regime.vixFactor - (bsTouchProb * 4)));
+          const gapPct = ((livePrice - fair.price) / Math.max(fair.price, 0.5)) * 100;
+          if (Math.abs(gapPct) < minGap) return;
+          if (livePrice > maxPrem || livePrice < 5) return;
 
-        const tpPrice = signal === 'SELL_RICH' ? +(live.price * 0.50).toFixed(1) : +(live.price * 1.50).toFixed(1);
-        const slPrice = signal === 'SELL_RICH' ? +(live.price * 1.30).toFixed(1) : +(live.price * 0.70).toFixed(1);
+          const signal = gapPct > 0 ? 'SELL_RICH' : 'BUY_CHEAP';
+          if (sigFilter !== 'all' && signal !== sigFilter) return;
 
-        opportunities.push({
-          id: `${a.symbol}_${K}_${optType}`,
-          symbol: a.symbol,
-          name: a.name,
-          assetType: a.type,
-          contract: `${a.symbol} ${K} ${optType}`,
-          optType,
-          strike: K,
-          spot: a.price,
-          dte,
-          realVol: +(realVol * 100).toFixed(1),
-          liveVol: +(liveVol * 100).toFixed(1),
-          fairPrice: +fair.price.toFixed(1),
-          livePrice: +live.price.toFixed(1),
-          gapPct: +gapPct.toFixed(1),
-          delta: +live.delta.toFixed(2),
-          signal,
-          pop: +pop.toFixed(1),
-          tpPrice,
-          slPrice,
-          marketCondition: `${regime.name} · ${a.orderFlow}`,
-          instIntensity: a.instIntensity
+          const bsTouchProb = optType === 'CE' ? bsNormCdf(fair.d2) : bsNormCdf(-fair.d2);
+          const baseConvEdge = 52 + Math.min(22, Math.abs(gapPct) * 0.55);
+          const regimeBonus = (signal === regime.bias ? 6.5 : -2.5);
+          const flowAligned = (signal === 'SELL_RICH' && a.orderFlow.includes('Balanced')) || (signal === 'BUY_CHEAP' && a.instIntensity >= 70);
+          const flowBonus = flowAligned ? 4.0 : 0.5;
+          const pop = Math.min(89.5, Math.max(38.0, (baseConvEdge + regimeBonus + flowBonus) * regime.vixFactor - (bsTouchProb * 4)));
+
+          const tpPrice = signal === 'SELL_RICH' ? +(livePrice * 0.50).toFixed(1) : +(livePrice * 1.50).toFixed(1);
+          const slPrice = signal === 'SELL_RICH' ? +(livePrice * 1.30).toFixed(1) : +(livePrice * 0.70).toFixed(1);
+
+          opportunities.push({
+            id: `${a.symbol}_${K}_${optType}`,
+            symbol: a.symbol,
+            name: a.name,
+            assetType: a.type,
+            contract: `${a.symbol} ${K} ${optType}`,
+            optType,
+            strike: K,
+            spot: a.price,
+            dte: chainDte,
+            realVol: +(realVol * 100).toFixed(1),
+            liveVol: +(liveVol * 100).toFixed(1),
+            fairPrice: +fair.price.toFixed(2),
+            livePrice: +livePrice.toFixed(2),
+            priceSource,
+            gapPct: +gapPct.toFixed(1),
+            delta: +fair.delta.toFixed(2),
+            signal,
+            pop: +pop.toFixed(1),
+            tpPrice,
+            slPrice,
+            marketCondition: `${regime.name} · ${a.orderFlow}`,
+            instIntensity: a.instIntensity
+          });
         });
       });
 
@@ -2915,7 +3016,7 @@
             <td class="px-3 py-2.5">
               <span class="rounded-full px-2 py-0.5 text-[10px] font-bold ${isSell ? 'bg-[#ff9f0a]/15 text-[#ff9f0a]' : 'bg-[#30d158]/15 text-[#30d158]'}">${isSell ? 'SELL RICH' : 'BUY CHEAP'}</span>
             </td>
-            <td class="px-3 py-2.5 text-right tabular-nums font-semibold text-white">₹${o.livePrice}</td>
+            <td class="px-3 py-2.5 text-right tabular-nums"><div class="font-semibold text-white">₹${o.livePrice}</div><div class="text-[10px] ${o.priceSource.includes('Dhan') ? 'text-[#30d158]' : 'text-zinc-500'}">${o.priceSource}</div></td>
             <td class="px-3 py-2.5 text-right tabular-nums text-zinc-300">₹${o.fairPrice}</td>
             <td class="px-3 py-2.5 text-right tabular-nums font-semibold ${isSell ? 'text-[#ff9f0a]' : 'text-[#30d158]'}">${o.gapPct > 0 ? '+' : ''}${o.gapPct}%</td>
             <td class="px-3 py-2.5">
