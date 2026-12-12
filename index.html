@@ -105,13 +105,13 @@
       <div class="inline-flex items-center gap-1 rounded-full bg-zinc-950 border border-zinc-900 p-1" role="tablist">
         <button type="button" data-tab="overview" class="pill-tab active rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Overview</button>
         <button type="button" data-tab="montecarlo" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5">
-          <span class="h-1.5 w-1.5 rounded-full bg-[#30d158]"></span>Monte Carlo Sim
+          <span class="h-1.5 w-1.5 rounded-full bg-[#30d158]"></span>Monte Carlo
         </button>
-        <button type="button" data-tab="hotlist" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Hot List</button>
-        <button type="button" data-tab="flows" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Most Bought / Sold</button>
-        <button type="button" data-tab="funds" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Funds &amp; Hedge (412)</button>
-        <button type="button" data-tab="etfs" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">ETFs</button>
-        <button type="button" data-tab="bonds" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Bonds</button>
+        <button type="button" data-tab="pairstudio" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5">
+          <span class="h-1.5 w-1.5 rounded-full bg-[#0a84ff]"></span>Pair + Monte Carlo
+        </button>
+        <button type="button" data-tab="hotflows" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Hot List &amp; Flows</button>
+        <button type="button" data-tab="markets" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Funds, ETFs &amp; Bonds</button>
         <button type="button" data-tab="heatmap" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Heatmap &amp; Iceberg</button>
         <button type="button" data-tab="today" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap">Today's Analysis</button>
       </div>
@@ -190,15 +190,16 @@
     </section>
 
     <!-- MONTE CARLO SIMULATION TAB -->
+    <!-- PAGE 1: ONLY MONTE CARLO -->
     <section id="tab-montecarlo" class="tab-panel hidden space-y-5">
       <div class="card-surface p-4 sm:p-5 space-y-4">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div class="flex items-center gap-2">
-              <h2 class="text-base font-semibold text-white">Sector-Correlated Monte Carlo &amp; Pair Scanner</h2>
+              <h2 class="text-base font-semibold text-white">Sector-Correlated Monte Carlo Engine</h2>
               <span id="mcSourceBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[11px] text-zinc-300">Client + Server Ready</span>
             </div>
-            <p class="text-xs text-zinc-400 mt-0.5">Graphical 3,000-path simulation, automated NSE Pair Trading opportunity scanner, and zero-math stock allocation + PDF export.</p>
+            <p class="text-xs text-zinc-400 mt-0.5">Pure 3,000-path Student's t (df=4) + Merton jump-diffusion simulation, stock distribution &amp; PDF export.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button id="downloadMcPdfBtn" type="button" class="inline-flex items-center justify-center gap-1.5 rounded-full bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 transition">
@@ -297,7 +298,7 @@
         </div>
       </div>
 
-      <!-- Fan Chart + Ranked Table (with Pair Trade Column) -->
+      <!-- Fan Chart + Pure Monte Carlo Table -->
       <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div class="card-surface p-5 lg:col-span-5">
           <div class="mb-3 flex items-center justify-between">
@@ -313,7 +314,7 @@
 
         <div class="card-surface overflow-hidden lg:col-span-7">
           <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-white">Simulated Stock Rankings &amp; Pair Signals</h3>
+            <h3 class="text-sm font-semibold text-white">Simulated Stock Rankings (Click row to plot fan)</h3>
             <span id="mcCountLabel" class="text-xs text-zinc-400 tabular-nums">0 stocks</span>
           </div>
           <div class="overflow-x-auto max-h-80">
@@ -327,7 +328,6 @@
                   <th class="px-3 py-2.5 font-medium text-right">P95 Max</th>
                   <th class="px-3 py-2.5 font-medium text-right">Win %</th>
                   <th class="px-3 py-2.5 font-medium text-right">Sharpe</th>
-                  <th class="px-3 py-2.5 font-medium">Pair Trade</th>
                 </tr>
               </thead>
               <tbody id="mcTableBody" class="divide-y divide-zinc-800/70"></tbody>
@@ -336,19 +336,57 @@
         </div>
       </div>
 
-      <!-- Graphical NSE Pair Trading Opportunity Scanner (Zero Formulas) -->
+      <!-- Ready-to-Buy Portfolio Distribution -->
+      <div class="card-surface p-5 space-y-4">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Auto-Split Stock Distribution (No Manual Math)</h3>
+            <p id="mcAllocSubtitle" class="text-xs text-zinc-400 mt-0.5">Exact shares to buy across top-ranked stocks for your capital &amp; selected market situation.</p>
+          </div>
+          <div id="mcAllocTotalBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-3 py-1 text-xs font-semibold text-[#30d158] tabular-nums">Allocated: --</div>
+        </div>
+
+        <div id="mcSituationStrip" class="grid grid-cols-2 gap-3 lg:grid-cols-4"></div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs tabular-nums">
+            <thead class="bg-zinc-950 border-b border-zinc-800 text-zinc-400">
+              <tr>
+                <th class="px-3 py-2.5 font-medium">Stock</th>
+                <th class="px-3 py-2.5 font-medium text-right">Weight %</th>
+                <th class="px-3 py-2.5 font-medium text-right">Allocated ₹</th>
+                <th class="px-3 py-2.5 font-medium text-right">Spot Price</th>
+                <th class="px-3 py-2.5 font-medium text-right">Exact Shares</th>
+                <th class="px-3 py-2.5 font-medium">Action</th>
+                <th class="px-3 py-2.5 font-medium text-right">Est. Value (P50)</th>
+              </tr>
+            </thead>
+            <tbody id="mcAllocBody" class="divide-y divide-zinc-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE 2: PAIR TRADING + MONTE CARLO + PORTFOLIO IDEAS -->
+    <section id="tab-pairstudio" class="tab-panel hidden space-y-5">
+      <!-- Step 1: Graphical NSE Pair Trading Simulation -->
       <div class="card-surface p-5 space-y-4">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div class="flex items-center gap-2">
-              <h3 class="text-sm font-semibold text-white">NSE Pair Trading Opportunity Scanner (Graphical)</h3>
+              <span class="rounded-full bg-[#0a84ff]/15 border border-[#0a84ff]/40 px-2 py-0.5 text-[10px] font-semibold text-[#0a84ff]">STEP 1</span>
+              <h2 class="text-base font-semibold text-white">Pair Trading Simulation &amp; Opportunity Scanner</h2>
               <span id="mcPairSignalBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[11px] font-medium text-[#30d158]">Scanning Pairs...</span>
             </div>
-            <p class="text-xs text-zinc-400 mt-0.5">Visualizes price divergence between cointegrated Indian stocks and highlights when the spread breaks outside the normal zone.</p>
+            <p class="text-xs text-zinc-400 mt-0.5">First simulate correlated NSE pairs graphically, then inspect Monte Carlo &amp; portfolio ideas below.</p>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <label for="mcPairSelect" class="text-xs text-zinc-400 whitespace-nowrap">Select Pair:</label>
             <select id="mcPairSelect" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:border-[#0a84ff] focus:outline-none"></select>
+            <button type="button" onclick="downloadPortfolioPdf()" class="inline-flex items-center justify-center gap-1.5 rounded-full bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 transition">
+              <i data-lucide="file-down" class="h-3.5 w-3.5 text-[#0a84ff]"></i>
+              <span>Download PDF</span>
+            </button>
           </div>
         </div>
 
@@ -379,40 +417,80 @@
         </div>
       </div>
 
-      <!-- Ready-to-Buy Portfolio Distribution (Zero Manual Math) -->
-      <div class="card-surface p-5 space-y-4">
-        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h3 class="text-sm font-semibold text-white">Auto-Split Stock Distribution (No Manual Math)</h3>
-            <p id="mcAllocSubtitle" class="text-xs text-zinc-400">Exact shares to buy across top-ranked stocks for your capital &amp; selected market situation.</p>
+      <!-- Step 2: Pair-Linked Monte Carlo Table -->
+      <div class="card-surface overflow-hidden">
+        <div class="px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="rounded-full bg-[#30d158]/15 border border-[#30d158]/40 px-2 py-0.5 text-[10px] font-semibold text-[#30d158]">STEP 2</span>
+            <h3 class="text-sm font-semibold text-white">Monte Carlo Pair Signals (Click any Pair pill to chart above)</h3>
           </div>
-          <div id="mcAllocTotalBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-3 py-1 text-xs font-semibold text-[#30d158] tabular-nums">Allocated: --</div>
+          <span id="psCountLabel" class="text-xs text-zinc-400 tabular-nums">0 stocks</span>
         </div>
-
-        <!-- 4-Situation Quick Comparison Strip -->
-        <div id="mcSituationStrip" class="grid grid-cols-2 gap-3 lg:grid-cols-4"></div>
-
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto max-h-80">
           <table class="w-full text-left text-xs tabular-nums">
-            <thead class="bg-zinc-950 border-b border-zinc-800 text-zinc-400">
+            <thead class="sticky top-0 bg-zinc-950 border-b border-zinc-800 text-zinc-400">
               <tr>
                 <th class="px-3 py-2.5 font-medium">Stock</th>
-                <th class="px-3 py-2.5 font-medium text-right">Weight %</th>
-                <th class="px-3 py-2.5 font-medium text-right">Allocated ₹</th>
-                <th class="px-3 py-2.5 font-medium text-right">Spot Price</th>
-                <th class="px-3 py-2.5 font-medium text-right">Exact Shares</th>
-                <th class="px-3 py-2.5 font-medium">Action</th>
-                <th class="px-3 py-2.5 font-medium text-right">Est. Value (P50)</th>
+                <th class="px-3 py-2.5 font-medium text-right">Spot</th>
+                <th class="px-3 py-2.5 font-medium text-right">P05 Floor</th>
+                <th class="px-3 py-2.5 font-medium text-right">P50 Exp</th>
+                <th class="px-3 py-2.5 font-medium text-right">P95 Max</th>
+                <th class="px-3 py-2.5 font-medium text-right">Win %</th>
+                <th class="px-3 py-2.5 font-medium text-right">Sharpe</th>
+                <th class="px-3 py-2.5 font-medium">Pair Trade</th>
               </tr>
             </thead>
-            <tbody id="mcAllocBody" class="divide-y divide-zinc-800/70"></tbody>
+            <tbody id="psTableBody" class="divide-y divide-zinc-800/70"></tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- Step 3: Different Portfolio Ideas -->
+      <div class="card-surface p-5 space-y-4">
+        <div class="flex items-center gap-2">
+          <span class="rounded-full bg-[#ff9f0a]/15 border border-[#ff9f0a]/40 px-2 py-0.5 text-[10px] font-semibold text-[#ff9f0a]">STEP 3</span>
+          <h3 class="text-sm font-semibold text-white">Different Portfolio Ideas (Click to Apply &amp; Re-Simulate)</h3>
+        </div>
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <button type="button" onclick="applyPortfolioIdea('max_sharpe', 'balanced')" class="card-elevated p-3.5 text-left hover:border-[#30d158]/60 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-white">Idea 1: Max Sharpe Growth</span>
+              <span class="rounded-full bg-[#30d158]/15 px-2 py-0.5 text-[10px] text-[#30d158]">Balanced</span>
+            </div>
+            <p class="mt-1 text-[11px] text-zinc-400">Concentrates in top risk-adjusted NSE leaders for steady median upside.</p>
+          </button>
+          <button type="button" onclick="applyPortfolioIdea('impulse_alpha', 'aggressive')" class="card-elevated p-3.5 text-left hover:border-[#0a84ff]/60 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-white">Idea 2: Impulse Momentum</span>
+              <span class="rounded-full bg-[#0a84ff]/15 px-2 py-0.5 text-[10px] text-[#0a84ff]">Aggressive</span>
+            </div>
+            <p class="mt-1 text-[11px] text-zinc-400">Overweights high volume-breakout stocks &amp; active pair-trade momentum legs.</p>
+          </button>
+          <button type="button" onclick="applyPortfolioIdea('inv_vol', 'conservative')" class="card-elevated p-3.5 text-left hover:border-[#ff9f0a]/60 transition">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-white">Idea 3: Low-Vol Crash Shield</span>
+              <span class="rounded-full bg-[#ff9f0a]/15 px-2 py-0.5 text-[10px] text-[#ff9f0a]">Defensive</span>
+            </div>
+            <p class="mt-1 text-[11px] text-zinc-400">Tilts into low-volatility Pharma/FMCG &amp; defensive stocks to tighten P05 floor.</p>
+          </button>
         </div>
       </div>
     </section>
 
-    <!-- HOT LIST TAB -->
-    <section id="tab-hotlist" class="tab-panel hidden space-y-4">
+    <!-- CONSOLIDATED HOT LIST & FLOWS TAB -->
+    <section id="tab-hotflows" class="tab-panel hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold text-white">Institutional Hot List &amp; Most Bought / Sold</h2>
+          <p class="text-xs text-zinc-400">Commonly held stocks and net institutional inflows/outflows in one view.</p>
+        </div>
+        <div class="inline-flex items-center gap-1 rounded-full bg-zinc-950 border border-zinc-800 p-1">
+          <button type="button" onclick="filterSubView('hotflows', 'all', this)" class="sub-pill-hotflows rounded-full bg-white px-3 py-1 text-xs font-semibold text-black">All</button>
+          <button type="button" onclick="filterSubView('hotflows', 'sub-tab-hotlist', this)" class="sub-pill-hotflows rounded-full px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white">Hot List</button>
+          <button type="button" onclick="filterSubView('hotflows', 'sub-tab-flows', this)" class="sub-pill-hotflows rounded-full px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white">Most Bought / Sold</button>
+        </div>
+      </div>
+    <div id="sub-tab-hotlist" class="space-y-4">
       <div class="card-surface p-4 sm:p-5">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -439,10 +517,10 @@
         </div>
       </div>
       <div id="hotListGrid" class="grid grid-cols-1 gap-3 md:grid-cols-2"></div>
-    </section>
+    </div>
 
-    <!-- MOST BOUGHT / SOLD TAB -->
-    <section id="tab-flows" class="tab-panel hidden space-y-4">
+
+    <div id="sub-tab-flows" class="space-y-4">
       <div class="card-surface p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 class="text-base font-semibold text-white">Most Bought &amp; Most Sold Stocks</h2>
@@ -477,10 +555,25 @@
           </table>
         </div>
       </div>
+    </div>
+
     </section>
 
-    <!-- MUTUAL FUNDS & HEDGE / AIFs TAB (412 FUNDS + AMFI LIVE) -->
-    <section id="tab-funds" class="tab-panel hidden space-y-4">
+    <!-- CONSOLIDATED FUNDS, ETFS & BONDS TAB -->
+    <section id="tab-markets" class="tab-panel hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold text-white">Funds, Hedge/AIFs (412), ETFs &amp; Bonds</h2>
+          <p class="text-xs text-zinc-400">Browse all 412 institutional funds, index/gold ETFs, and G-Sec/PSU/corporate bonds on one page.</p>
+        </div>
+        <div class="inline-flex items-center gap-1 rounded-full bg-zinc-950 border border-zinc-800 p-1">
+          <button type="button" onclick="filterSubView('markets', 'all', this)" class="sub-pill-markets rounded-full bg-white px-3 py-1 text-xs font-semibold text-black">All</button>
+          <button type="button" onclick="filterSubView('markets', 'sub-tab-funds', this)" class="sub-pill-markets rounded-full px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white">Funds (412)</button>
+          <button type="button" onclick="filterSubView('markets', 'sub-tab-etfs', this)" class="sub-pill-markets rounded-full px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white">ETFs</button>
+          <button type="button" onclick="filterSubView('markets', 'sub-tab-bonds', this)" class="sub-pill-markets rounded-full px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white">Bonds</button>
+        </div>
+      </div>
+    <div id="sub-tab-funds" class="space-y-4">
       <div class="card-surface p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 class="text-base font-semibold text-white">Indian Mutual Funds, Hedge / AIFs &amp; FPIs (412 Tracked)</h2>
@@ -511,10 +604,10 @@
       <div class="flex justify-center pt-2">
         <button id="loadMoreFundsBtn" type="button" class="rounded-full bg-zinc-900 border border-zinc-800 px-5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 transition">Load More Funds</button>
       </div>
-    </section>
+    </div>
 
-    <!-- ETFS TAB -->
-    <section id="tab-etfs" class="tab-panel hidden space-y-4">
+
+    <div id="sub-tab-etfs" class="space-y-4">
       <div class="card-surface p-4 sm:p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 class="text-base font-semibold text-white">Indian Exchange Traded Funds (ETFs)</h2>
@@ -535,10 +628,10 @@
         </div>
       </div>
       <div id="etfsGrid" class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3"></div>
-    </section>
+    </div>
 
-    <!-- BONDS TAB -->
-    <section id="tab-bonds" class="tab-panel hidden space-y-4">
+
+    <div id="sub-tab-bonds" class="space-y-4">
       <div class="card-surface p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 class="text-base font-semibold text-white">Indian Bonds (G-Sec, PSU &amp; Corporate)</h2>
@@ -568,6 +661,8 @@
           </table>
         </div>
       </div>
+    </div>
+
     </section>
 
     <!-- HEATMAP & ICEBERG TAB -->
@@ -910,19 +1005,48 @@
       return '₹' + Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
+    function filterSubView(group, targetId, btnEl) {
+      const ids = group === 'hotflows'
+        ? ['sub-tab-hotlist', 'sub-tab-flows']
+        : ['sub-tab-funds', 'sub-tab-etfs', 'sub-tab-bonds'];
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('hidden', targetId !== 'all' && id !== targetId);
+      });
+      document.querySelectorAll(`.sub-pill-${group}`).forEach(b => {
+        b.classList.remove('bg-white', 'text-black', 'font-semibold');
+        b.classList.add('text-zinc-400', 'font-medium');
+      });
+      if (btnEl) {
+        btnEl.classList.add('bg-white', 'text-black', 'font-semibold');
+        btnEl.classList.remove('text-zinc-400', 'font-medium');
+      }
+    }
+
+    function applyPortfolioIdea(strategy, riskProfile) {
+      document.getElementById('mcStrategy').value = strategy;
+      document.getElementById('mcRisk').value = riskProfile;
+      runMonteCarlo();
+    }
+
     function switchTab(tabId) {
-      state.activeTab = tabId;
-      document.querySelectorAll('.pill-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tabId));
-      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== `tab-${tabId}`));
-      if (tabId === 'overview') renderOverview();
-      if (tabId === 'montecarlo' && state.mcResults.length === 0) runMonteCarlo();
-      if (tabId === 'hotlist') renderHotList();
-      if (tabId === 'flows') renderFlows();
-      if (tabId === 'funds') renderFunds();
-      if (tabId === 'etfs') renderEtfs();
-      if (tabId === 'bonds') renderBonds();
-      if (tabId === 'heatmap') renderHeatmap();
-      if (tabId === 'today') renderToday();
+      const aliasMap = {
+        hotlist: 'hotflows',
+        flows: 'hotflows',
+        funds: 'markets',
+        etfs: 'markets',
+        bonds: 'markets'
+      };
+      const resolved = aliasMap[tabId] || tabId;
+      state.activeTab = resolved;
+      document.querySelectorAll('.pill-tab').forEach(btn => btn.classList.toggle('active', btn.dataset.tab === resolved));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== `tab-${resolved}`));
+      if (resolved === 'overview') renderOverview();
+      if ((resolved === 'montecarlo' || resolved === 'pairstudio') && state.mcResults.length === 0) runMonteCarlo();
+      if (resolved === 'hotflows') { renderHotList(); renderFlows(); }
+      if (resolved === 'markets') { renderFunds(); renderEtfs(); renderBonds(); }
+      if (resolved === 'heatmap') renderHeatmap();
+      if (resolved === 'today') renderToday();
     }
 
     // =========================================================
@@ -1315,12 +1439,6 @@
 
       tbody.innerHTML = state.mcResults.map(r => {
         const isSel = r.symbol === state.selectedMcSymbol;
-        const p = pairMap[r.symbol];
-        const partner = p ? (p.symA === r.symbol ? p.symB : p.symA) : null;
-        const pairCell = p
-          ? `<button type="button" onclick="event.stopPropagation(); selectPairById('${p.id}')" class="rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${p.badgeClass}">vs ${partner} · ${p.status}</button>`
-          : '<span class="text-[10px] text-zinc-500">—</span>';
-
         return `
           <tr onclick="selectMcStock('${r.symbol}')" class="cursor-pointer transition ${isSel ? 'bg-zinc-800/80' : 'hover:bg-zinc-900/70'}">
             <td class="px-3 py-2.5">
@@ -1333,10 +1451,38 @@
             <td class="px-3 py-2.5 text-right text-[#0a84ff]">+${r.maxReturnPct}%</td>
             <td class="px-3 py-2.5 text-right text-zinc-200">${r.winProbPct}%</td>
             <td class="px-3 py-2.5 text-right font-semibold text-white">${r.simSharpe.toFixed(2)}</td>
-            <td class="px-3 py-2.5">${pairCell}</td>
           </tr>
         `;
       }).join('');
+
+      const psCount = document.getElementById('psCountLabel');
+      const psBody = document.getElementById('psTableBody');
+      if (psCount) psCount.textContent = `${state.mcResults.length} stocks`;
+      if (psBody) {
+        psBody.innerHTML = state.mcResults.map(r => {
+          const isSel = r.symbol === state.selectedMcSymbol;
+          const p = pairMap[r.symbol];
+          const partner = p ? (p.symA === r.symbol ? p.symB : p.symA) : null;
+          const pairCell = p
+            ? `<button type="button" onclick="event.stopPropagation(); selectPairById('${p.id}')" class="rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${p.badgeClass}">vs ${partner} · ${p.status}</button>`
+            : '<span class="text-[10px] text-zinc-500">—</span>';
+          return `
+            <tr onclick="selectMcStock('${r.symbol}')" class="cursor-pointer transition ${isSel ? 'bg-zinc-800/80' : 'hover:bg-zinc-900/70'}">
+              <td class="px-3 py-2.5">
+                <div class="font-semibold text-white">${r.symbol}</div>
+                <div class="text-[10px] text-zinc-400">${r.sector}</div>
+              </td>
+              <td class="px-3 py-2.5 text-right text-zinc-200">${fmtInr(r.spotPrice)}</td>
+              <td class="px-3 py-2.5 text-right text-[#ff453a]">${r.minReturnPct >= 0 ? '+' : ''}${r.minReturnPct}%</td>
+              <td class="px-3 py-2.5 text-right font-semibold text-[#30d158]">${r.expectedReturnPct >= 0 ? '+' : ''}${r.expectedReturnPct}%</td>
+              <td class="px-3 py-2.5 text-right text-[#0a84ff]">+${r.maxReturnPct}%</td>
+              <td class="px-3 py-2.5 text-right text-zinc-200">${r.winProbPct}%</td>
+              <td class="px-3 py-2.5 text-right font-semibold text-white">${r.simSharpe.toFixed(2)}</td>
+              <td class="px-3 py-2.5">${pairCell}</td>
+            </tr>
+          `;
+        }).join('');
+      }
 
       const sel = state.mcResults.find(r => r.symbol === state.selectedMcSymbol) || state.mcResults[0];
       if (!sel) return;
