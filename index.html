@@ -795,7 +795,7 @@
     <section id="tab-today" class="tab-panel hidden space-y-4">
       <div class="card-surface p-4 sm:p-5 flex items-center justify-between">
         <div>
-          <span class="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[10px] font-semibold text-[#0a84ff]">11 DEC 2026 IST · PRESENT DAY ONLY</span>
+          <span id="todayLiveBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[10px] font-semibold text-[#0a84ff]">LIVE INTRADAY VOLUME &amp; ICEBERG FLOW</span>
           <h2 class="text-base font-semibold text-white mt-1.5">Today's Intraday Order Flow &amp; Institutional Bias</h2>
         </div>
         <button id="scanTodayBtn" type="button" class="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200 transition">Scan Today</button>
@@ -2398,23 +2398,33 @@
     }
 
     function renderHeatmap() {
-      document.getElementById('heatmapGrid').innerHTML = state.stocks.map(s => {
+      const sorted = [...state.stocks].sort((a, b) => (b.instIntensity || 0) - (a.instIntensity || 0));
+      document.getElementById('heatmapGrid').innerHTML = sorted.map(s => {
         const pos = s.change1d >= 0;
+        const isIceberg = (s.volumeRatio >= 1.40) || s.orderFlow === 'Iceberg Absorption';
         return `
           <button type="button" onclick="openStockModal('${s.symbol}')" class="rounded-2xl border p-2.5 text-left transition hover:border-zinc-500 ${pos ? 'bg-emerald-950/35 border-emerald-900/60' : 'bg-rose-950/35 border-rose-900/60'}">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-semibold text-white">${s.symbol}</span>
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-semibold text-white truncate">${s.symbol}</span>
               <span class="text-[11px] font-semibold tabular-nums ${pos ? 'text-[#30d158]' : 'text-[#ff453a]'}">${pos ? '+' : ''}${s.change1d}%</span>
             </div>
-            <div class="text-xs text-zinc-200 tabular-nums mt-1">${fmtInr(s.price)}</div>
-            <div class="text-[10px] text-zinc-400 mt-1">Inst: ${s.instIntensity}/99</div>
+            <div class="flex items-center justify-between mt-1">
+              <span class="text-xs text-zinc-200 tabular-nums">${fmtInr(s.price)}</span>
+              ${isIceberg ? '<span class="rounded bg-[#0a84ff]/20 border border-[#0a84ff]/50 px-1.5 py-0.5 text-[9px] font-bold text-[#0a84ff]">ICEBERG</span>' : ''}
+            </div>
+            <div class="text-[10px] text-zinc-400 mt-1 tabular-nums">Vol ${s.volumeRatio}x · Inst ${s.instIntensity}/99</div>
           </button>
         `;
       }).join('');
     }
 
     function renderToday() {
-      const acc = state.stocks.filter(s => s.orderFlow === 'Institutional Accumulation');
+      const badgeEl = document.getElementById('todayLiveBadge');
+      if (badgeEl) {
+        const istNow = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+        badgeEl.textContent = `SYNCED ${istNow} IST · ${state.liveSource || 'LIVE FLOW'}`;
+      }
+      const acc = state.stocks.filter(s => s.orderFlow === 'Institutional Accumulation' || s.orderFlow === 'Iceberg Absorption');
       const dist = state.stocks.filter(s => s.orderFlow === 'Block Distribution');
       const card = (title, color, list) => `
         <div class="card-surface p-4 space-y-3">
@@ -2436,8 +2446,8 @@
         </div>
       `;
       document.getElementById('todayGrid').innerHTML =
-        card('Institutional Accumulation (11 Dec 2026)', 'text-[#30d158]', acc) +
-        card('Block Distribution (11 Dec 2026)', 'text-[#ff453a]', dist);
+        card('Institutional Accumulation & Iceberg Absorption', 'text-[#30d158]', acc) +
+        card('Block Distribution', 'text-[#ff453a]', dist);
     }
 
     // =========================================================
@@ -2571,7 +2581,9 @@
           const price = +meta.regularMarketPrice;
           const prev = +(meta.chartPreviousClose || meta.previousClose || price);
           const changePct = prev > 0 ? +(((price - prev) / prev) * 100).toFixed(2) : 0;
-          const closes = (result.indicators && result.indicators.quote && result.indicators.quote[0] && result.indicators.quote[0].close || []).filter(v => typeof v === 'number' && v > 0);
+          const quote0 = (result.indicators && result.indicators.quote && result.indicators.quote[0]) || {};
+          const closes = (quote0.close || []).filter(v => typeof v === 'number' && v > 0);
+          const vols = (quote0.volume || []).filter(v => typeof v === 'number' && v > 0);
           let sigma = null;
           if (closes.length >= 6) {
             const rets = [];
@@ -2580,7 +2592,31 @@
             const variance = rets.reduce((a, r) => a + Math.pow(r - mean, 2), 0) / Math.max(1, rets.length - 1);
             sigma = +Math.min(0.65, Math.max(0.09, Math.sqrt(variance * 252))).toFixed(3);
           }
-          return { price: +price.toFixed(2), changePct, sigma };
+          let volumeRatio = null, instIntensity = null, orderFlow = null;
+          if (vols.length >= 5) {
+            const todayVol = +(meta.regularMarketVolume || vols[vols.length - 1]);
+            const histVols = vols.slice(0, -1);
+            const avgVol = histVols.reduce((a, b) => a + b, 0) / Math.max(1, histVols.length);
+            if (avgVol > 0 && todayVol > 0) {
+              volumeRatio = +(todayVol / avgVol).toFixed(2);
+              const dayHigh = +(meta.regularMarketDayHigh || price * 1.008);
+              const dayLow = +(meta.regularMarketDayLow || price * 0.992);
+              const rangePct = Math.max(0.25, ((dayHigh - dayLow) / price) * 100);
+              // Iceberg absorption: high relative volume inside a controlled/tight price range
+              const absorptionScore = Math.min(25, (volumeRatio / rangePct) * 10);
+              instIntensity = Math.min(99, Math.max(25, Math.round(36 + (volumeRatio - 0.7) * 28 + absorptionScore)));
+              if (volumeRatio >= 1.40 && Math.abs(changePct) < 0.35) {
+                orderFlow = 'Iceberg Absorption';
+              } else if (volumeRatio >= 1.20 && changePct >= 0.25) {
+                orderFlow = 'Institutional Accumulation';
+              } else if (volumeRatio >= 1.20 && changePct <= -0.25) {
+                orderFlow = 'Block Distribution';
+              } else {
+                orderFlow = 'Balanced Retail/Algo Flow';
+              }
+            }
+          }
+          return { price: +price.toFixed(2), changePct, sigma, volumeRatio, instIntensity, orderFlow };
         } catch (_) {}
       }
       return null;
@@ -2745,6 +2781,9 @@
               s.price = q.price;
               s.change1d = q.changePct;
               if (q.sigma) s.sigma = q.sigma;
+              if (q.volumeRatio) s.volumeRatio = q.volumeRatio;
+              if (q.instIntensity) s.instIntensity = q.instIntensity;
+              if (q.orderFlow) s.orderFlow = q.orderFlow;
               liveCount++;
             }
           }));
@@ -2758,6 +2797,8 @@
       updateMarketStatusUI(sourceName, liveCount);
       renderOverview();
       if (state.activeTab === 'hotflows') { renderHotList(); renderFlows(); }
+      if (state.activeTab === 'heatmap') renderHeatmap();
+      if (state.activeTab === 'today') renderToday();
       if (state.activeTab === 'bsalerts' && typeof runBsScanner === 'function') runBsScanner();
     }
 
