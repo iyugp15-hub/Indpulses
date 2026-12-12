@@ -336,6 +336,60 @@
         </div>
       </div>
 
+      <!-- Markowitz Efficient Frontier (Interactive Risk-Reward Dots) -->
+      <div class="card-surface p-5 space-y-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="text-sm font-semibold text-white">Markowitz Efficient Frontier (Touch Any Dot for Risk &amp; Reward)</h3>
+              <span id="mkSitBadge" class="rounded-full bg-[#0a84ff]/15 border border-[#0a84ff]/40 px-2.5 py-0.5 text-[11px] font-medium text-[#0a84ff]">Normal (VIX 14.5)</span>
+            </div>
+            <p class="text-xs text-zinc-400 mt-0.5">250 simulated Markowitz portfolios—hover or tap any dot (or drag the risk slider) to inspect risk, reward, and exact stock mix.</p>
+          </div>
+          <div class="flex items-center gap-3 min-w-[230px]">
+            <label for="mkRiskSlider" class="text-[11px] text-zinc-400 whitespace-nowrap">Max Risk:</label>
+            <input id="mkRiskSlider" type="range" min="12" max="36" step="0.5" value="22" class="w-full" />
+            <span id="mkRiskVal" class="text-xs font-semibold text-white tabular-nums w-12 text-right">22.0%</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div class="card-elevated p-4 lg:col-span-8">
+            <div class="relative h-72">
+              <canvas id="mkFrontierChart"></canvas>
+            </div>
+          </div>
+          <div class="card-elevated p-4 lg:col-span-4 flex flex-col justify-between space-y-3">
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Selected Portfolio Dot</div>
+              <div id="mkDotTitle" class="mt-1 text-base font-bold text-white">Max Sharpe Frontier</div>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+              <div class="rounded-lg bg-zinc-900/90 border border-zinc-800 p-2.5">
+                <div class="text-[10px] text-zinc-400">Risk (Ann. Vol)</div>
+                <div id="mkDotRisk" class="mt-0.5 text-sm font-semibold text-[#ff9f0a]">--</div>
+              </div>
+              <div class="rounded-lg bg-zinc-900/90 border border-zinc-800 p-2.5">
+                <div class="text-[10px] text-zinc-400">Expected Return</div>
+                <div id="mkDotRet" class="mt-0.5 text-sm font-semibold text-[#30d158]">--</div>
+              </div>
+              <div class="rounded-lg bg-zinc-900/90 border border-zinc-800 p-2.5">
+                <div class="text-[10px] text-zinc-400">Sharpe Ratio</div>
+                <div id="mkDotSharpe" class="mt-0.5 text-sm font-semibold text-white">--</div>
+              </div>
+              <div class="rounded-lg bg-zinc-900/90 border border-zinc-800 p-2.5">
+                <div class="text-[10px] text-zinc-400">Projected Value</div>
+                <div id="mkDotCap" class="mt-0.5 text-sm font-semibold text-[#0a84ff]">--</div>
+              </div>
+            </div>
+            <div>
+              <div class="text-[11px] text-zinc-400 mb-1.5">Top Weights in This Dot:</div>
+              <div id="mkDotWeights" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Ready-to-Buy Portfolio Distribution -->
       <div class="card-surface p-5 space-y-4">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1010,6 +1064,7 @@
     let mcFanChart = null;
     let mcPairLineChart = null;
     let mcPairSpreadChart = null;
+    let mkFrontierChart = null;
 
     const NSE_PAIRS = [
       ['HDFCBANK', 'ICICIBANK', 'Banking Leaders'],
@@ -1479,6 +1534,214 @@
       });
     }
 
+    function generateMarkowitzFrontier(results, capital) {
+      const pool = (results || []).slice(0, Math.min(12, (results || []).length));
+      if (pool.length < 3) return { cloud: [], frontier: [], best: null };
+
+      const portfolios = [];
+      const n = pool.length;
+      const numPortfolios = 250;
+
+      for (let k = 0; k < numPortfolios; k++) {
+        // Generate Dirichlet-like random weights; include concentrated & defensive tilts
+        const raw = pool.map((stk, i) => {
+          const base = Math.pow(Math.random(), k < 40 ? 2.4 : 1.1);
+          if (k % 5 === 0) return base * (1 / Math.max(12, stk.annVolPct));
+          if (k % 5 === 1) return base * Math.max(0.2, 1 + stk.simSharpe);
+          return base;
+        });
+        const sumW = raw.reduce((a, b) => a + b, 0) || 1;
+        const weights = raw.map(w => w / sumW);
+
+        // Portfolio expected horizon return & portfolio volatility (with avg intra-NSE correlation ~0.35)
+        let pRet = 0;
+        let varDiag = 0;
+        let varCross = 0;
+        for (let i = 0; i < n; i++) {
+          pRet += weights[i] * pool[i].expectedReturnPct;
+          const v_i = pool[i].annVolPct;
+          varDiag += (weights[i] * v_i) ** 2;
+          for (let j = i + 1; j < n; j++) {
+            const corr = pool[i].sector === pool[j].sector ? 0.55 : 0.28;
+            varCross += 2 * weights[i] * weights[j] * v_i * pool[j].annVolPct * corr;
+          }
+        }
+        const pVol = Math.sqrt(Math.max(1, varDiag + varCross));
+        const sharpe = pRet / Math.max(1.0, pVol * 0.35);
+
+        portfolios.push({
+          id: k,
+          x: +pVol.toFixed(2),
+          y: +pRet.toFixed(2),
+          sharpe: +sharpe.toFixed(2),
+          weights: pool.map((s, idx) => ({
+            symbol: s.symbol,
+            sector: s.sector,
+            spotPrice: s.spotPrice,
+            expectedReturnPct: s.expectedReturnPct,
+            minReturnPct: s.minReturnPct,
+            weightPct: +(weights[idx] * 100).toFixed(1)
+          })).filter(w => w.weightPct >= 1.5).sort((a, b) => b.weightPct - a.weightPct)
+        });
+      }
+
+      // Compute Efficient Frontier envelope (upper-left hull)
+      const sortedByRisk = [...portfolios].sort((a, b) => a.x - b.x || b.y - a.y);
+      const frontier = [];
+      let maxRetSoFar = -1e9;
+      for (const p of sortedByRisk) {
+        if (p.y > maxRetSoFar) {
+          maxRetSoFar = p.y;
+          frontier.push(p);
+        }
+      }
+      const bestSharpe = [...portfolios].sort((a, b) => b.sharpe - a.sharpe)[0];
+      return { cloud: portfolios, frontier, best: bestSharpe };
+    }
+
+    function selectMarkowitzDot(dot, capital) {
+      if (!dot) return;
+      state.selectedMkDot = dot;
+      const cap = capital || parseFloat(document.getElementById('mcCapital').value) || 500000;
+      document.getElementById('mkDotTitle').textContent = `Portfolio #${dot.id + 1} (Markowitz Mix)`;
+      document.getElementById('mkDotRisk').textContent = `${dot.x.toFixed(2)}%`;
+      document.getElementById('mkDotRet').textContent = `${dot.y >= 0 ? '+' : ''}${dot.y.toFixed(2)}%`;
+      document.getElementById('mkDotSharpe').textContent = dot.sharpe.toFixed(2);
+      document.getElementById('mkDotCap').textContent = fmtInr(cap * (1 + dot.y / 100));
+
+      document.getElementById('mkDotWeights').innerHTML = dot.weights.slice(0, 6).map(w =>
+        `<span class="rounded-full bg-zinc-900 border border-zinc-700 px-2.5 py-0.5 text-zinc-200">${w.symbol} <strong class="text-[#30d158]">${w.weightPct}%</strong></span>`
+      ).join('');
+
+      // Sync Ready-to-Buy Stock Distribution table to this exact Markowitz dot!
+      const totalW = dot.weights.reduce((s, w) => s + w.weightPct, 0) || 100;
+      const alloc = dot.weights.slice(0, 8).map(w => {
+        const normPct = +(w.weightPct / totalW * 100).toFixed(1);
+        const allocAmt = cap * (normPct / 100);
+        const shares = Math.max(1, Math.floor(allocAmt / w.spotPrice));
+        const actualCost = +(shares * w.spotPrice).toFixed(0);
+        const estVal = +(actualCost * (1 + w.expectedReturnPct / 100)).toFixed(0);
+        return {
+          symbol: w.symbol,
+          sector: w.sector,
+          weightPct: normPct,
+          allocAmt: actualCost,
+          spotPrice: w.spotPrice,
+          shares,
+          expectedReturnPct: w.expectedReturnPct,
+          minReturnPct: w.minReturnPct,
+          estVal
+        };
+      });
+      state.mcAllocation = alloc;
+      const totalCost = alloc.reduce((s, r) => s + r.allocAmt, 0);
+      const totalEst = alloc.reduce((s, r) => s + r.estVal, 0);
+      document.getElementById('mcAllocTotalBadge').textContent = `Invested: ${fmtInr(totalCost)} → Est: ${fmtInr(totalEst)}`;
+      document.getElementById('mcAllocBody').innerHTML = alloc.map(r => `
+        <tr class="hover:bg-zinc-900/70">
+          <td class="px-3 py-2.5"><span class="font-semibold text-white">${r.symbol}</span> <span class="text-[10px] text-zinc-400">${r.sector.replace('Nifty ', '')}</span></td>
+          <td class="px-3 py-2.5 text-right text-zinc-200">${r.weightPct}%</td>
+          <td class="px-3 py-2.5 text-right text-white font-medium">${fmtInr(r.allocAmt)}</td>
+          <td class="px-3 py-2.5 text-right text-zinc-300">${fmtInr(r.spotPrice)}</td>
+          <td class="px-3 py-2.5 text-right font-semibold text-[#0a84ff]">${r.shares}</td>
+          <td class="px-3 py-2.5"><span class="rounded-full bg-[#30d158]/15 border border-[#30d158]/40 px-2 py-0.5 text-[10px] font-semibold text-[#30d158]">BUY ${r.shares}</span></td>
+          <td class="px-3 py-2.5 text-right font-semibold text-[#30d158]">${fmtInr(r.estVal)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderMarkowitzChart(capital) {
+      const sitKey = document.getElementById('mcSituation').value;
+      document.getElementById('mkSitBadge').textContent = SITUATION_PRESETS[sitKey].label;
+      const mk = generateMarkowitzFrontier(state.mcResults, capital);
+      state.mkData = mk;
+      if (!mk.cloud.length) return;
+
+      const minX = Math.floor(Math.min(...mk.cloud.map(p => p.x)));
+      const maxX = Math.ceil(Math.max(...mk.cloud.map(p => p.x)));
+      const slider = document.getElementById('mkRiskSlider');
+      slider.min = minX;
+      slider.max = maxX;
+      if (!state.selectedMkDot) {
+        state.selectedMkDot = mk.best;
+        slider.value = mk.best.x;
+      }
+      document.getElementById('mkRiskVal').textContent = `${parseFloat(slider.value).toFixed(1)}%`;
+
+      const ctx = document.getElementById('mkFrontierChart');
+      if (mkFrontierChart) mkFrontierChart.destroy();
+      const selDot = state.selectedMkDot || mk.best;
+
+      mkFrontierChart = new Chart(ctx, {
+        type: 'scatter',
+        data: {
+          datasets: [
+            {
+              label: 'Simulated Portfolios',
+              data: mk.cloud,
+              backgroundColor: 'rgba(10, 132, 255, 0.35)',
+              borderColor: 'rgba(10, 132, 255, 0.7)',
+              pointRadius: 4,
+              pointHoverRadius: 7
+            },
+            {
+              label: 'Efficient Frontier',
+              data: mk.frontier,
+              showLine: true,
+              borderColor: '#30d158',
+              backgroundColor: '#30d158',
+              borderWidth: 2,
+              pointRadius: 5,
+              pointHoverRadius: 8
+            },
+            {
+              label: 'Selected Risk Dot',
+              data: selDot ? [selDot] : [],
+              backgroundColor: '#ffffff',
+              borderColor: '#ff9f0a',
+              borderWidth: 2.5,
+              pointRadius: 8,
+              pointHoverRadius: 10
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: (evt, elements, chart) => {
+            if (!elements.length) return;
+            const el = elements[0];
+            const ds = chart.data.datasets[el.datasetIndex];
+            const dot = ds.data[el.index];
+            if (dot) {
+              document.getElementById('mkRiskSlider').value = dot.x;
+              document.getElementById('mkRiskVal').textContent = `${dot.x.toFixed(1)}%`;
+              selectMarkowitzDot(dot, capital);
+              chart.data.datasets[2].data = [dot];
+              chart.update();
+            }
+          },
+          plugins: {
+            legend: { labels: { color: '#d4d4d8', font: { size: 10 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const d = ctx.raw;
+                  return `Risk: ${d.x}% | Return: ${d.y >= 0 ? '+' : ''}${d.y}% | Sharpe: ${d.sharpe}`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { title: { display: true, text: 'Risk — Annualized Volatility (%)', color: '#a1a1aa', font: { size: 10 } }, ticks: { color: '#a1a1aa', font: { size: 10 } }, grid: { color: 'rgba(39,39,42,0.5)' } },
+            y: { title: { display: true, text: 'Expected Return (%)', color: '#a1a1aa', font: { size: 10 } }, ticks: { color: '#a1a1aa', font: { size: 10 } }, grid: { color: 'rgba(39,39,42,0.5)' } }
+          }
+        }
+      });
+
+      selectMarkowitzDot(selDot, capital);
+    }
+
     function renderAllocationSection(capital) {
       const strat = document.getElementById('mcStrategy').value;
       const sitKey = document.getElementById('mcSituation').value;
@@ -1636,6 +1899,8 @@
 
       renderPairCharts();
       renderAllocationSection(cap);
+      state.selectedMkDot = null;
+      renderMarkowitzChart(cap);
     }
 
     function selectMcStock(sym) {
@@ -2101,6 +2366,21 @@
       document.getElementById('mcSituation').addEventListener('change', runMonteCarlo);
       document.getElementById('mcPairSelect').addEventListener('change', (e) => selectPairById(e.target.value));
       document.getElementById('psHorizonSelect').addEventListener('change', () => renderPairCharts());
+      document.getElementById('mkRiskSlider').addEventListener('input', (e) => {
+        const maxRisk = parseFloat(e.target.value);
+        document.getElementById('mkRiskVal').textContent = `${maxRisk.toFixed(1)}%`;
+        if (!state.mkData || !state.mkData.cloud.length) return;
+        const eligible = state.mkData.cloud.filter(p => p.x <= maxRisk);
+        const bestMatch = (eligible.length ? eligible : state.mkData.cloud).sort((a, b) => b.y - a.y)[0];
+        if (bestMatch) {
+          const cap = parseFloat(document.getElementById('mcCapital').value) || 500000;
+          selectMarkowitzDot(bestMatch, cap);
+          if (mkFrontierChart) {
+            mkFrontierChart.data.datasets[2].data = [bestMatch];
+            mkFrontierChart.update();
+          }
+        }
+      });
       document.getElementById('downloadMcPdfBtn').addEventListener('click', downloadPortfolioPdf);
 
       document.getElementById('minFundsSlider').addEventListener('input', e => {
