@@ -371,18 +371,24 @@
     <section id="tab-pairstudio" class="tab-panel hidden space-y-5">
       <!-- Step 1: Graphical NSE Pair Trading Simulation -->
       <div class="card-surface p-5 space-y-4">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div class="flex items-center gap-2">
               <span class="rounded-full bg-[#0a84ff]/15 border border-[#0a84ff]/40 px-2 py-0.5 text-[10px] font-semibold text-[#0a84ff]">STEP 1</span>
-              <h2 class="text-base font-semibold text-white">Pair Trading Simulation &amp; Opportunity Scanner</h2>
+              <h2 class="text-base font-semibold text-white">Pair Trading Simulation &amp; Buy/Sell Meter</h2>
               <span id="mcPairSignalBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[11px] font-medium text-[#30d158]">Scanning Pairs...</span>
             </div>
-            <p class="text-xs text-zinc-400 mt-0.5">First simulate correlated NSE pairs graphically, then inspect Monte Carlo &amp; portfolio ideas below.</p>
+            <p class="text-xs text-zinc-400 mt-0.5">Pick a pair and holding period to see what to Buy, what to Sell, and expected return over the next X days.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <label for="mcPairSelect" class="text-xs text-zinc-400 whitespace-nowrap">Select Pair:</label>
             <select id="mcPairSelect" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:border-[#0a84ff] focus:outline-none"></select>
+            <select id="psHorizonSelect" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs text-white focus:border-[#0a84ff] focus:outline-none">
+              <option value="5">Next 5 Days (1 Week)</option>
+              <option value="21" selected>Next 21 Days (1 Month)</option>
+              <option value="63">Next 63 Days (3 Months)</option>
+              <option value="126">Next 126 Days (6 Months)</option>
+              <option value="252">Next 252 Days (1 Year)</option>
+            </select>
             <button type="button" onclick="downloadPortfolioPdf()" class="inline-flex items-center justify-center gap-1.5 rounded-full bg-zinc-900 border border-zinc-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 transition">
               <i data-lucide="file-down" class="h-3.5 w-3.5 text-[#0a84ff]"></i>
               <span>Download PDF</span>
@@ -390,7 +396,53 @@
           </div>
         </div>
 
-        <div id="mcPairActionBanner" class="rounded-xl bg-zinc-900/90 border border-zinc-800 px-4 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs">
+        <!-- Visual Buy / Sell Meter -->
+        <div class="card-elevated p-4 space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span id="psMeterLeftLabel" class="font-semibold text-[#30d158]">BUY Stock A / SELL Stock B</span>
+            <span id="psMeterCenterLabel" class="text-zinc-400 font-medium">Neutral Zone (In Sync)</span>
+            <span id="psMeterRightLabel" class="font-semibold text-[#ff453a]">BUY Stock B / SELL Stock A</span>
+          </div>
+          <div class="relative h-3.5 w-full rounded-full overflow-hidden bg-zinc-900 border border-zinc-800">
+            <div class="absolute inset-0" style="background: linear-gradient(90deg, rgba(48,209,88,0.85) 0%, rgba(48,209,88,0.25) 28%, rgba(63,63,70,0.4) 50%, rgba(255,69,58,0.25) 72%, rgba(255,69,58,0.85) 100%);"></div>
+            <div id="psMeterNeedle" class="absolute top-0 bottom-0 w-1.5 bg-white shadow-[0_0_8px_#ffffff] rounded-full transition-all duration-300" style="left: 50%; transform: translateX(-50%);"></div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] text-zinc-400 tabular-nums">
+            <span>Z &le; -2.0 (Strong Signal)</span>
+            <span id="psMeterReadout" class="text-white font-semibold">Current Z-Score: --</span>
+            <span>Z &ge; +2.0 (Strong Signal)</span>
+          </div>
+        </div>
+
+        <!-- What to Buy / What to Sell / Expected Return Cards -->
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div class="rounded-xl bg-[#30d158]/10 border border-[#30d158]/35 p-3.5">
+            <div class="flex items-center justify-between text-[11px] font-semibold text-[#30d158]">
+              <span>WHAT TO BUY (LONG LEG)</span>
+              <span id="psBuyShares" class="tabular-nums">-- shares</span>
+            </div>
+            <div id="psBuyStock" class="mt-1 text-base font-bold text-white">--</div>
+            <div id="psBuyMeta" class="mt-0.5 text-[11px] text-zinc-300 tabular-nums">Spot: --</div>
+          </div>
+          <div class="rounded-xl bg-[#ff453a]/10 border border-[#ff453a]/35 p-3.5">
+            <div class="flex items-center justify-between text-[11px] font-semibold text-[#ff453a]">
+              <span>WHAT TO SELL (SHORT LEG)</span>
+              <span id="psSellShares" class="tabular-nums">-- shares</span>
+            </div>
+            <div id="psSellStock" class="mt-1 text-base font-bold text-white">--</div>
+            <div id="psSellMeta" class="mt-0.5 text-[11px] text-zinc-300 tabular-nums">Spot: --</div>
+          </div>
+          <div class="rounded-xl bg-[#0a84ff]/10 border border-[#0a84ff]/35 p-3.5">
+            <div class="flex items-center justify-between text-[11px] font-semibold text-[#0a84ff]">
+              <span id="psRetHeader">EXPECTED RETURN (NEXT 21D)</span>
+              <span id="psWinBadge" class="tabular-nums">Win: --</span>
+            </div>
+            <div id="psExpReturn" class="mt-1 text-base font-bold text-white tabular-nums">--</div>
+            <div id="psExpProfit" class="mt-0.5 text-[11px] text-zinc-300 tabular-nums">Est. Pair Profit: --</div>
+          </div>
+        </div>
+
+        <div id="mcPairActionBanner" class="rounded-xl bg-zinc-900/90 border border-zinc-800 px-4 py-2.5 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between text-xs">
           <div id="mcPairActionText" class="text-zinc-200 font-medium">Select a pair to inspect live divergence &amp; convergence paths.</div>
           <div id="mcPairActionMetrics" class="text-zinc-400 tabular-nums"></div>
         </div>
@@ -1316,12 +1368,56 @@
       const active = pairs.find(p => p.id === state.selectedPairId) || pairs[0];
       state.selectedPairId = active.id;
 
+      const psHorizon = parseInt((document.getElementById('psHorizonSelect') || {}).value, 10) || 21;
+      const cap = parseFloat((document.getElementById('mcCapital') || {}).value) || 500000;
+      const bySym = Object.fromEntries((state.mcResults || []).map(r => [r.symbol, r]));
+      const legA = bySym[active.symA];
+      const legB = bySym[active.symB];
+
+      // Determine Buy vs Sell legs based on Z-score sign
+      const buySym = active.currentZ >= 0 ? active.symB : active.symA;
+      const sellSym = active.currentZ >= 0 ? active.symA : active.symB;
+      const buySpot = (bySym[buySym] && bySym[buySym].spotPrice) || 1000;
+      const sellSpot = (bySym[sellSym] && bySym[sellSym].spotPrice) || 1000;
+      const halfCap = cap * 0.5;
+      const buyShares = Math.max(1, Math.floor(halfCap / buySpot));
+      const sellShares = Math.max(1, Math.floor(halfCap / sellSpot));
+
+      // Scale expected pair return by selected horizon (21D baseline -> sqrt/linear blend for convergence)
+      const horizonScale = Math.pow(psHorizon / 21.0, 0.62);
+      const baseExpRet = Math.max(1.1, active.estSpreadCapture);
+      const scaledExpRet = +(Math.min(28.0, baseExpRet * horizonScale)).toFixed(2);
+      const estProfit = Math.round(cap * (scaledExpRet / 100.0));
+      const horizonWin = Math.min(89.0, +(active.convWin + (psHorizon > 21 ? Math.log2(psHorizon / 21) * 3.5 : 0)).toFixed(1));
+
+      // Update Buy / Sell Meter
+      const clampedZ = Math.max(-3.0, Math.min(3.0, active.currentZ));
+      const needlePct = ((clampedZ + 3.0) / 6.0) * 100.0;
+      document.getElementById('psMeterLeftLabel').textContent = `BUY ${active.symA} / SELL ${active.symB}`;
+      document.getElementById('psMeterRightLabel').textContent = `BUY ${active.symB} / SELL ${active.symA}`;
+      document.getElementById('psMeterNeedle').style.left = `${needlePct.toFixed(1)}%`;
+      document.getElementById('psMeterReadout').textContent = `Current Z-Score: ${active.currentZ >= 0 ? '+' : ''}${active.currentZ} (${active.status})`;
+
+      // Update Buy / Sell / Expected Return Cards
+      document.getElementById('psBuyStock').textContent = `BUY ${buySym}`;
+      document.getElementById('psBuyShares').textContent = `${buyShares} shares`;
+      document.getElementById('psBuyMeta').textContent = `Spot: ${fmtInr(buySpot)} · Leg Size: ${fmtInr(buyShares * buySpot)}`;
+
+      document.getElementById('psSellStock').textContent = `SELL ${sellSym}`;
+      document.getElementById('psSellShares').textContent = `${sellShares} shares`;
+      document.getElementById('psSellMeta').textContent = `Spot: ${fmtInr(sellSpot)} · Leg Size: ${fmtInr(sellShares * sellSpot)}`;
+
+      document.getElementById('psRetHeader').textContent = `EXPECTED RETURN (NEXT ${psHorizon}D)`;
+      document.getElementById('psWinBadge').textContent = `Win: ${horizonWin}%`;
+      document.getElementById('psExpReturn').textContent = `+${scaledExpRet}%`;
+      document.getElementById('psExpProfit').textContent = `Est. Pair Profit: +${fmtInr(estProfit)} on ${fmtInr(cap)}`;
+
       const badge = document.getElementById('mcPairSignalBadge');
       badge.textContent = `${active.status} · Z ${active.currentZ >= 0 ? '+' : ''}${active.currentZ}`;
       badge.className = `rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${active.badgeClass}`;
 
       document.getElementById('mcPairActionText').innerHTML = `<span class="text-white font-semibold">${active.theme}:</span> ${active.action}`;
-      document.getElementById('mcPairActionMetrics').textContent = `Conv. Win: ${active.convWin}% · Est. Spread Capture: +${active.estSpreadCapture}%`;
+      document.getElementById('mcPairActionMetrics').textContent = `${psHorizon}D Horizon · Win: ${horizonWin}% · Est. Spread Return: +${scaledExpRet}%`;
 
       // 1. Normalized Dual Line Chart
       const lCtx = document.getElementById('mcPairLineChart');
@@ -2004,6 +2100,7 @@
       document.getElementById('runMcBtn').addEventListener('click', runMonteCarlo);
       document.getElementById('mcSituation').addEventListener('change', runMonteCarlo);
       document.getElementById('mcPairSelect').addEventListener('change', (e) => selectPairById(e.target.value));
+      document.getElementById('psHorizonSelect').addEventListener('change', () => renderPairCharts());
       document.getElementById('downloadMcPdfBtn').addEventListener('click', downloadPortfolioPdf);
 
       document.getElementById('minFundsSlider').addEventListener('input', e => {
