@@ -83,12 +83,16 @@
         </div>
         <div class="flex items-center gap-2 rounded-full bg-zinc-900/90 border border-zinc-800 px-3 py-1.5">
           <span class="text-zinc-400">INDIA VIX</span>
-          <span id="vixPrice" class="font-semibold text-white">14.50</span>
-          <span class="text-zinc-400 font-medium">Regime 1.00x</span>
+          <span id="vixPrice" class="font-semibold text-white">14.85</span>
+          <span id="vixRegimeBadge" class="text-zinc-400 font-medium">Regime 1.00x</span>
         </div>
       </div>
 
       <div class="flex items-center gap-2">
+        <button id="openLiveFeedBtn" type="button" class="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition" title="Configure DhanHQ / Live Feed">
+          <i data-lucide="radio" class="h-3.5 w-3.5 text-[#0a84ff]"></i>
+          <span class="hidden sm:inline">Live Feed</span>
+        </button>
         <button id="syncLiveBtn" type="button" class="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 transition">
           <i data-lucide="refresh-cw" class="h-3.5 w-3.5 text-[#30d158]"></i>
           <span class="hidden sm:inline">Sync Live</span>
@@ -942,6 +946,40 @@
   </main>
 
   <!-- Detail Modal (Full Holdings + Stock A-Z) -->
+    <!-- LIVE FEED / DHANHQ MODAL -->
+  <div id="liveFeedModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-2xl bg-[#111114] border border-zinc-800 p-5 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+        <div>
+          <h3 class="text-base font-semibold text-white">Active Market Data Feed</h3>
+          <p class="text-xs text-zinc-400">Auto-syncs via Yahoo Finance, or connect DhanHQ v2 for broker LTP &amp; Option Chain.</p>
+        </div>
+        <button id="liveFeedCloseBtn" type="button" class="rounded-full bg-zinc-900 p-1.5 text-zinc-400 hover:text-white"><i data-lucide="x" class="h-4 w-4"></i></button>
+      </div>
+      <div class="mt-4 space-y-3 text-xs">
+        <div class="rounded-xl bg-zinc-900/80 border border-zinc-800 p-3 flex items-center justify-between">
+          <div>
+            <div class="text-zinc-400">Current Data Status</div>
+            <div id="liveFeedStatusText" class="mt-0.5 font-semibold text-white">Initializing live sync...</div>
+          </div>
+          <span id="liveMarketOpenPill" class="rounded-full bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-300">--</span>
+        </div>
+        <div>
+          <label class="block text-zinc-400 mb-1">DhanHQ Client ID (Optional)</label>
+          <input id="dhanClientIdInput" type="text" placeholder="e.g. 1100..." class="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:border-[#0a84ff] outline-none" />
+        </div>
+        <div>
+          <label class="block text-zinc-400 mb-1">DhanHQ Access Token (Optional)</label>
+          <input id="dhanTokenInput" type="password" placeholder="Paste JWT access token..." class="w-full rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-xs text-white focus:border-[#0a84ff] outline-none" />
+        </div>
+        <div class="flex items-center gap-2 pt-2">
+          <button id="saveDhanBtn" type="button" class="flex-1 rounded-xl bg-[#0a84ff] py-2 text-xs font-semibold text-white hover:bg-[#0071e3] transition">Save &amp; Sync Now</button>
+          <button id="clearDhanBtn" type="button" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition">Use Free Yahoo</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="detailModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="card-surface max-w-2xl w-full p-5 max-h-[88vh] overflow-y-auto space-y-4">
       <div class="flex items-start justify-between border-b border-zinc-800 pb-3">
@@ -962,32 +1000,32 @@
     const RAW_STOCKS = [
       // Nifty Bank & Financials
       { symbol: 'HDFCBANK', name: 'HDFC Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 867.65, change1d: 1.60, volumeRatio: 1.48, instIntensity: 78, orderFlow: 'Institutional Accumulation', mu: 0.16, sigma: 0.19 },
-      { symbol: 'ICICIBANK', name: 'ICICI Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1651.30, change1d: -0.52, volumeRatio: 1.21, instIntensity: 68, orderFlow: 'Block Distribution', mu: 0.15, sigma: 0.21 },
-      { symbol: 'SBIN', name: 'State Bank of India', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1126.80, change1d: -0.33, volumeRatio: 1.19, instIntensity: 66, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.17, sigma: 0.24 },
-      { symbol: 'KOTAKBANK', name: 'Kotak Mahindra Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 509.90, change1d: -0.02, volumeRatio: 1.25, instIntensity: 69, orderFlow: 'Block Distribution', mu: 0.13, sigma: 0.22 },
-      { symbol: 'AXISBANK', name: 'Axis Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1192.40, change1d: 0.45, volumeRatio: 1.15, instIntensity: 61, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.15, sigma: 0.23 },
-      { symbol: 'BAJFINANCE', name: 'Bajaj Finance', sector: 'Nifty Bank & Financials', cap: 'Large', price: 7180.00, change1d: 0.85, volumeRatio: 1.32, instIntensity: 74, orderFlow: 'Institutional Accumulation', mu: 0.18, sigma: 0.26 },
+      { symbol: 'ICICIBANK', name: 'ICICI Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1674.00, change1d: 0.84, volumeRatio: 1.21, instIntensity: 68, orderFlow: 'Block Distribution', mu: 0.15, sigma: 0.21 },
+      { symbol: 'SBIN', name: 'State Bank of India', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1130.50, change1d: -0.18, volumeRatio: 1.19, instIntensity: 66, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.17, sigma: 0.24 },
+      { symbol: 'KOTAKBANK', name: 'Kotak Mahindra Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 520.90, change1d: 2.06, volumeRatio: 1.25, instIntensity: 69, orderFlow: 'Block Distribution', mu: 0.13, sigma: 0.22 },
+      { symbol: 'AXISBANK', name: 'Axis Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1467.50, change1d: 3.05, volumeRatio: 1.15, instIntensity: 61, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.15, sigma: 0.23 },
+      { symbol: 'BAJFINANCE', name: 'Bajaj Finance', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1096.00, change1d: 1.86, volumeRatio: 1.32, instIntensity: 74, orderFlow: 'Institutional Accumulation', mu: 0.18, sigma: 0.26 },
       { symbol: 'BAJAJFINSV', name: 'Bajaj Finserv', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1742.50, change1d: 0.62, volumeRatio: 1.11, instIntensity: 57, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.15, sigma: 0.24 },
       { symbol: 'INDUSINDBK', name: 'IndusInd Bank', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1018.20, change1d: -0.94, volumeRatio: 1.36, instIntensity: 70, orderFlow: 'Block Distribution', mu: 0.10, sigma: 0.30 },
-      { symbol: 'SHRIRAMFIN', name: 'Shriram Finance', sector: 'Nifty Bank & Financials', cap: 'Large', price: 642.30, change1d: 1.34, volumeRatio: 1.44, instIntensity: 77, orderFlow: 'Institutional Accumulation', mu: 0.21, sigma: 0.27 },
+      { symbol: 'SHRIRAMFIN', name: 'Shriram Finance', sector: 'Nifty Bank & Financials', cap: 'Large', price: 900.00, change1d: -1.59, volumeRatio: 1.44, instIntensity: 77, orderFlow: 'Institutional Accumulation', mu: 0.21, sigma: 0.27 },
       { symbol: 'HDFCLIFE', name: 'HDFC Life', sector: 'Nifty Bank & Financials', cap: 'Large', price: 688.50, change1d: 0.28, volumeRatio: 1.05, instIntensity: 52, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.12, sigma: 0.21 },
       { symbol: 'SBILIFE', name: 'SBI Life', sector: 'Nifty Bank & Financials', cap: 'Large', price: 1584.00, change1d: 0.54, volumeRatio: 1.08, instIntensity: 54, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.14, sigma: 0.20 },
       // Nifty IT
-      { symbol: 'TCS', name: 'Tata Consultancy Services', sector: 'Nifty IT', cap: 'Large', price: 3942.00, change1d: -0.82, volumeRatio: 1.14, instIntensity: 60, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.12, sigma: 0.20 },
-      { symbol: 'INFY', name: 'Infosys', sector: 'Nifty IT', cap: 'Large', price: 1209.80, change1d: -1.48, volumeRatio: 1.31, instIntensity: 71, orderFlow: 'Block Distribution', mu: 0.11, sigma: 0.24 },
-      { symbol: 'HCLTECH', name: 'HCL Technologies', sector: 'Nifty IT', cap: 'Large', price: 1538.40, change1d: -1.16, volumeRatio: 1.09, instIntensity: 55, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.13, sigma: 0.23 },
+      { symbol: 'TCS', name: 'Tata Consultancy Services', sector: 'Nifty IT', cap: 'Large', price: 2670.10, change1d: -0.85, volumeRatio: 1.14, instIntensity: 60, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.12, sigma: 0.20 },
+      { symbol: 'INFY', name: 'Infosys', sector: 'Nifty IT', cap: 'Large', price: 1204.00, change1d: -1.95, volumeRatio: 1.31, instIntensity: 71, orderFlow: 'Block Distribution', mu: 0.11, sigma: 0.24 },
+      { symbol: 'HCLTECH', name: 'HCL Technologies', sector: 'Nifty IT', cap: 'Large', price: 1536.10, change1d: -1.31, volumeRatio: 1.09, instIntensity: 55, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.13, sigma: 0.23 },
       { symbol: 'WIPRO', name: 'Wipro', sector: 'Nifty IT', cap: 'Large', price: 200.03, change1d: -2.09, volumeRatio: 1.29, instIntensity: 67, orderFlow: 'Block Distribution', mu: 0.09, sigma: 0.25 },
       { symbol: 'TECHM', name: 'Tech Mahindra', sector: 'Nifty IT', cap: 'Large', price: 947.80, change1d: -1.50, volumeRatio: 1.22, instIntensity: 63, orderFlow: 'Block Distribution', mu: 0.12, sigma: 0.26 },
       { symbol: 'LTIM', name: 'LTIMindtree', sector: 'Nifty IT', cap: 'Mid', price: 4480.00, change1d: -1.97, volumeRatio: 1.17, instIntensity: 59, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.14, sigma: 0.27 },
       // Nifty Auto
       { symbol: 'M&M', name: 'Mahindra & Mahindra', sector: 'Nifty Auto', cap: 'Large', price: 3406.00, change1d: 1.19, volumeRatio: 1.38, instIntensity: 76, orderFlow: 'Institutional Accumulation', mu: 0.22, sigma: 0.25 },
-      { symbol: 'MARUTI', name: 'Maruti Suzuki', sector: 'Nifty Auto', cap: 'Large', price: 13659.00, change1d: 1.18, volumeRatio: 1.26, instIntensity: 71, orderFlow: 'Institutional Accumulation', mu: 0.16, sigma: 0.21 },
+      { symbol: 'MARUTI', name: 'Maruti Suzuki', sector: 'Nifty Auto', cap: 'Large', price: 13624.00, change1d: 0.92, volumeRatio: 1.26, instIntensity: 71, orderFlow: 'Institutional Accumulation', mu: 0.16, sigma: 0.21 },
       { symbol: 'TATAMOTORS', name: 'Tata Motors', sector: 'Nifty Auto', cap: 'Large', price: 785.40, change1d: -0.45, volumeRatio: 1.15, instIntensity: 58, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.14, sigma: 0.29 },
       { symbol: 'BAJAJ-AUTO', name: 'Bajaj Auto', sector: 'Nifty Auto', cap: 'Large', price: 8940.00, change1d: 0.74, volumeRatio: 1.12, instIntensity: 56, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.18, sigma: 0.23 },
       { symbol: 'EICHERMOT', name: 'Eicher Motors', sector: 'Nifty Auto', cap: 'Large', price: 5120.00, change1d: 0.92, volumeRatio: 1.24, instIntensity: 65, orderFlow: 'Institutional Accumulation', mu: 0.17, sigma: 0.24 },
       { symbol: 'HEROMOTOCO', name: 'Hero MotoCorp', sector: 'Nifty Auto', cap: 'Large', price: 4680.00, change1d: 0.35, volumeRatio: 1.04, instIntensity: 49, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.13, sigma: 0.23 },
       // Nifty Energy & Oil
-      { symbol: 'RELIANCE', name: 'Reliance Industries', sector: 'Nifty Energy & Oil', cap: 'Large', price: 1339.00, change1d: -0.19, volumeRatio: 1.12, instIntensity: 62, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.14, sigma: 0.22 },
+      { symbol: 'RELIANCE', name: 'Reliance Industries', sector: 'Nifty Energy & Oil', cap: 'Large', price: 1284.70, change1d: 0.46, volumeRatio: 1.12, instIntensity: 62, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.14, sigma: 0.22 },
       { symbol: 'ONGC', name: 'ONGC', sector: 'Nifty Energy & Oil', cap: 'Large', price: 265.95, change1d: 3.08, volumeRatio: 1.72, instIntensity: 87, orderFlow: 'Institutional Accumulation', mu: 0.16, sigma: 0.28 },
       { symbol: 'NTPC', name: 'NTPC Ltd', sector: 'Nifty Energy & Oil', cap: 'Large', price: 320.10, change1d: 2.09, volumeRatio: 1.62, instIntensity: 84, orderFlow: 'Institutional Accumulation', mu: 0.18, sigma: 0.24 },
       { symbol: 'POWERGRID', name: 'Power Grid Corp', sector: 'Nifty Energy & Oil', cap: 'Large', price: 308.40, change1d: 0.88, volumeRatio: 1.18, instIntensity: 61, orderFlow: 'Institutional Accumulation', mu: 0.14, sigma: 0.21 },
@@ -995,33 +1033,33 @@
       { symbol: 'BPCL', name: 'BPCL', sector: 'Nifty Energy & Oil', cap: 'Large', price: 294.20, change1d: 0.65, volumeRatio: 1.10, instIntensity: 53, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.12, sigma: 0.27 },
       { symbol: 'ADANIGREEN', name: 'Adani Green Energy', sector: 'Nifty Energy & Oil', cap: 'Large', price: 1045.00, change1d: -1.35, volumeRatio: 1.41, instIntensity: 73, orderFlow: 'Block Distribution', mu: 0.15, sigma: 0.42 },
       // Nifty Pharma & Healthcare
-      { symbol: 'SUNPHARMA', name: 'Sun Pharma', sector: 'Nifty Pharma & Healthcare', cap: 'Large', price: 1845.00, change1d: 0.72, volumeRatio: 1.21, instIntensity: 67, orderFlow: 'Institutional Accumulation', mu: 0.19, sigma: 0.20 },
+      { symbol: 'SUNPHARMA', name: 'Sun Pharma', sector: 'Nifty Pharma & Healthcare', cap: 'Large', price: 1918.00, change1d: -0.99, volumeRatio: 1.21, instIntensity: 67, orderFlow: 'Institutional Accumulation', mu: 0.19, sigma: 0.20 },
       { symbol: 'CIPLA', name: 'Cipla', sector: 'Nifty Pharma & Healthcare', cap: 'Large', price: 1492.00, change1d: 0.41, volumeRatio: 1.09, instIntensity: 55, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.15, sigma: 0.21 },
-      { symbol: 'DRREDDY', name: 'Dr. Reddy\'s Labs', sector: 'Nifty Pharma & Healthcare', cap: 'Large', price: 1264.00, change1d: -0.25, volumeRatio: 1.06, instIntensity: 51, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.13, sigma: 0.21 },
+      { symbol: 'DRREDDY', name: 'Dr. Reddy\'s Labs', sector: 'Nifty Pharma & Healthcare', cap: 'Large', price: 1367.80, change1d: -3.47, volumeRatio: 1.06, instIntensity: 51, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.13, sigma: 0.21 },
       { symbol: 'DIVISLAB', name: 'Divi\'s Laboratories', sector: 'Nifty Pharma & Healthcare', cap: 'Mid', price: 5980.00, change1d: 1.45, volumeRatio: 1.49, instIntensity: 80, orderFlow: 'Institutional Accumulation', mu: 0.23, sigma: 0.26 },
       { symbol: 'APOLLOHOSP', name: 'Apollo Hospitals', sector: 'Nifty Pharma & Healthcare', cap: 'Large', price: 7020.00, change1d: 0.68, volumeRatio: 1.16, instIntensity: 60, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.17, sigma: 0.23 },
       { symbol: 'MAXHEALTH', name: 'Max Healthcare', sector: 'Nifty Pharma & Healthcare', cap: 'Mid', price: 1075.40, change1d: 1.25, volumeRatio: 1.54, instIntensity: 82, orderFlow: 'Institutional Accumulation', mu: 0.25, sigma: 0.27 },
       // Nifty FMCG
-      { symbol: 'ITC', name: 'ITC Ltd', sector: 'Nifty FMCG', cap: 'Large', price: 300.15, change1d: -0.32, volumeRatio: 1.18, instIntensity: 64, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.12, sigma: 0.18 },
+      { symbol: 'ITC', name: 'ITC Ltd', sector: 'Nifty FMCG', cap: 'Large', price: 301.10, change1d: 0.20, volumeRatio: 1.18, instIntensity: 64, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.12, sigma: 0.18 },
       { symbol: 'HINDUNILVR', name: 'Hindustan Unilever', sector: 'Nifty FMCG', cap: 'Large', price: 2463.00, change1d: -1.98, volumeRatio: 1.34, instIntensity: 72, orderFlow: 'Block Distribution', mu: 0.09, sigma: 0.18 },
       { symbol: 'NESTLEIND', name: 'Nestle India', sector: 'Nifty FMCG', cap: 'Large', price: 2295.00, change1d: -0.42, volumeRatio: 1.07, instIntensity: 52, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.11, sigma: 0.17 },
       { symbol: 'BRITANNIA', name: 'Britannia Industries', sector: 'Nifty FMCG', cap: 'Large', price: 5140.00, change1d: 0.22, volumeRatio: 1.03, instIntensity: 48, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.12, sigma: 0.19 },
-      { symbol: 'TATACONSUM', name: 'Tata Consumer', sector: 'Nifty FMCG', cap: 'Large', price: 1143.90, change1d: 1.05, volumeRatio: 1.28, instIntensity: 70, orderFlow: 'Institutional Accumulation', mu: 0.15, sigma: 0.22 },
+      { symbol: 'TATACONSUM', name: 'Tata Consumer', sector: 'Nifty FMCG', cap: 'Large', price: 1132.00, change1d: -1.18, volumeRatio: 1.28, instIntensity: 70, orderFlow: 'Institutional Accumulation', mu: 0.15, sigma: 0.22 },
       { symbol: 'VBL', name: 'Varun Beverages', sector: 'Nifty FMCG', cap: 'Large', price: 584.00, change1d: 0.64, volumeRatio: 1.19, instIntensity: 63, orderFlow: 'Institutional Accumulation', mu: 0.20, sigma: 0.28 },
       // Nifty Metals & Mining
-      { symbol: 'TATASTEEL', name: 'Tata Steel', sector: 'Nifty Metals & Mining', cap: 'Large', price: 160.28, change1d: -1.16, volumeRatio: 1.24, instIntensity: 63, orderFlow: 'Block Distribution', mu: 0.10, sigma: 0.30 },
+      { symbol: 'TATASTEEL', name: 'Tata Steel', sector: 'Nifty Metals & Mining', cap: 'Large', price: 162.16, change1d: -0.97, volumeRatio: 1.24, instIntensity: 63, orderFlow: 'Block Distribution', mu: 0.10, sigma: 0.30 },
       { symbol: 'JSWSTEEL', name: 'JSW Steel', sector: 'Nifty Metals & Mining', cap: 'Large', price: 1315.00, change1d: -0.95, volumeRatio: 1.20, instIntensity: 61, orderFlow: 'Block Distribution', mu: 0.12, sigma: 0.28 },
       { symbol: 'HINDALCO', name: 'Hindalco Industries', sector: 'Nifty Metals & Mining', cap: 'Large', price: 910.40, change1d: -0.78, volumeRatio: 1.15, instIntensity: 57, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.14, sigma: 0.29 },
-      { symbol: 'ADANIENT', name: 'Adani Enterprises', sector: 'Nifty Metals & Mining', cap: 'Large', price: 2490.00, change1d: 0.55, volumeRatio: 1.31, instIntensity: 70, orderFlow: 'Institutional Accumulation', mu: 0.18, sigma: 0.38 },
+      { symbol: 'ADANIENT', name: 'Adani Enterprises', sector: 'Nifty Metals & Mining', cap: 'Large', price: 2475.40, change1d: -1.48, volumeRatio: 1.31, instIntensity: 70, orderFlow: 'Institutional Accumulation', mu: 0.18, sigma: 0.38 },
       // Nifty Infra, Telecom & Consumer
-      { symbol: 'LT', name: 'Larsen & Toubro', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 3685.00, change1d: 0.91, volumeRatio: 1.33, instIntensity: 75, orderFlow: 'Institutional Accumulation', mu: 0.18, sigma: 0.22 },
-      { symbol: 'BHARTIARTL', name: 'Bharti Airtel', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 1648.00, change1d: 0.48, volumeRatio: 1.22, instIntensity: 68, orderFlow: 'Institutional Accumulation', mu: 0.19, sigma: 0.21 },
+      { symbol: 'LT', name: 'Larsen & Toubro', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 4113.00, change1d: -0.59, volumeRatio: 1.33, instIntensity: 75, orderFlow: 'Institutional Accumulation', mu: 0.18, sigma: 0.22 },
+      { symbol: 'BHARTIARTL', name: 'Bharti Airtel', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 2026.30, change1d: 1.37, volumeRatio: 1.22, instIntensity: 68, orderFlow: 'Institutional Accumulation', mu: 0.19, sigma: 0.21 },
       { symbol: 'ULTRACEMCO', name: 'UltraTech Cement', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 11420.00, change1d: 0.34, volumeRatio: 1.08, instIntensity: 54, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.15, sigma: 0.20 },
       { symbol: 'GRASIM', name: 'Grasim Industries', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 3171.10, change1d: 1.02, volumeRatio: 1.25, instIntensity: 67, orderFlow: 'Institutional Accumulation', mu: 0.15, sigma: 0.22 },
-      { symbol: 'TITAN', name: 'Titan Company', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 3420.00, change1d: -0.35, volumeRatio: 1.12, instIntensity: 58, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.16, sigma: 0.23 },
+      { symbol: 'TITAN', name: 'Titan Company', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 4814.60, change1d: 1.02, volumeRatio: 1.12, instIntensity: 58, orderFlow: 'Balanced Retail/Algo Flow', mu: 0.16, sigma: 0.23 },
       { symbol: 'ASIANPAINT', name: 'Asian Paints', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 2410.00, change1d: -0.68, volumeRatio: 1.19, instIntensity: 62, orderFlow: 'Block Distribution', mu: 0.08, sigma: 0.21 },
       { symbol: 'TRENT', name: 'Trent Ltd', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 6180.00, change1d: 1.42, volumeRatio: 1.46, instIntensity: 79, orderFlow: 'Institutional Accumulation', mu: 0.28, sigma: 0.34 },
-      { symbol: 'BEL', name: 'Bharat Electronics', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 420.05, change1d: 0.18, volumeRatio: 1.29, instIntensity: 72, orderFlow: 'Institutional Accumulation', mu: 0.24, sigma: 0.29 },
+      { symbol: 'BEL', name: 'Bharat Electronics', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 417.00, change1d: 1.29, volumeRatio: 1.29, instIntensity: 72, orderFlow: 'Institutional Accumulation', mu: 0.24, sigma: 0.29 },
       { symbol: 'ADANIPORTS', name: 'Adani Ports', sector: 'Nifty Infra, Telecom & Consumer', cap: 'Large', price: 1265.00, change1d: 0.76, volumeRatio: 1.24, instIntensity: 66, orderFlow: 'Institutional Accumulation', mu: 0.17, sigma: 0.28 }
     ];
 
@@ -1152,6 +1190,8 @@
 
     const state = {
       activeTab: 'overview',
+      vix: 14.85,
+      liveSource: 'Baseline (11 Dec 2026 Close)',
       flowDirection: 'bought',
       flowTimeframe: 'month',
       flowSearch: '',
@@ -2463,8 +2503,123 @@
       document.getElementById('detailModal').classList.add('hidden');
     }
 
+    function isIndianMarketOpen() {
+      const nowIst = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+      const day = nowIst.getDay();
+      const mins = nowIst.getHours() * 60 + nowIst.getMinutes();
+      return day >= 1 && day <= 5 && mins >= 555 && mins <= 930; // 09:15 - 15:30 IST
+    }
+
+    function updateMarketStatusUI(sourceName, liveCount) {
+      const lbl = document.getElementById('statusLabel');
+      const dot = document.getElementById('statusDot');
+      const liveTextEl = document.getElementById('liveFeedStatusText');
+      const pillEl = document.getElementById('liveMarketOpenPill');
+      const marketOpen = isIndianMarketOpen();
+      const istTime = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+      state.liveSource = sourceName;
+      if (lbl) lbl.textContent = `${sourceName} · ${liveCount} Live · ${istTime} IST`;
+      if (dot) dot.className = `h-1.5 w-1.5 rounded-full ${liveCount > 0 ? 'bg-[#30d158]' : 'bg-[#ff9f0a]'}`;
+      if (liveTextEl) liveTextEl.textContent = `${sourceName} (${liveCount} symbols synced @ ${istTime} IST)`;
+      if (pillEl) {
+        pillEl.textContent = marketOpen ? 'NSE/BSE LIVE' : 'MARKET CLOSED (Last Close)';
+        pillEl.className = marketOpen
+          ? 'rounded-full bg-[#30d158]/20 text-[#30d158] px-2.5 py-1 text-[11px] font-semibold'
+          : 'rounded-full bg-zinc-800 text-zinc-300 px-2.5 py-1 text-[11px] font-medium';
+      }
+      const vixEl = document.getElementById('vixPrice');
+      const vixRegEl = document.getElementById('vixRegimeBadge');
+      if (vixEl) vixEl.textContent = Number(state.vix || 14.85).toFixed(2);
+      if (vixRegEl) vixRegEl.textContent = `Regime ${( (state.vix || 14.85) / 14.85 ).toFixed(2)}x`;
+    }
+
+    async function fetchYahooChart(yahooSym) {
+      const target = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooSym)}?interval=1d&range=1mo`;
+      const urls = [
+        target,
+        `https://corsproxy.io/?${encodeURIComponent(target)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(target)}`
+      ];
+      for (const u of urls) {
+        try {
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 5500);
+          const res = await fetch(u, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const json = await res.json();
+          const result = json && json.chart && json.chart.result && json.chart.result[0];
+          if (!result || !result.meta || !result.meta.regularMarketPrice) continue;
+          const meta = result.meta;
+          const price = +meta.regularMarketPrice;
+          const prev = +(meta.chartPreviousClose || meta.previousClose || price);
+          const changePct = prev > 0 ? +(((price - prev) / prev) * 100).toFixed(2) : 0;
+          const closes = (result.indicators && result.indicators.quote && result.indicators.quote[0] && result.indicators.quote[0].close || []).filter(v => typeof v === 'number' && v > 0);
+          let sigma = null;
+          if (closes.length >= 6) {
+            const rets = [];
+            for (let i = 1; i < closes.length; i++) rets.push(Math.log(closes[i] / closes[i - 1]));
+            const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+            const variance = rets.reduce((a, r) => a + Math.pow(r - mean, 2), 0) / Math.max(1, rets.length - 1);
+            sigma = +Math.min(0.65, Math.max(0.09, Math.sqrt(variance * 252))).toFixed(3);
+          }
+          return { price: +price.toFixed(2), changePct, sigma };
+        } catch (_) {}
+      }
+      return null;
+    }
+
+    async function syncViaDhanHQ() {
+      const clientId = localStorage.getItem('ip_dhan_client_id') || '';
+      const token = localStorage.getItem('ip_dhan_token') || '';
+      if (!clientId || !token) return 0;
+      try {
+        const res = await fetch('https://api.dhan.co/v2/marketfeed/ltp', {
+          method: 'POST',
+          headers: {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json',
+            'access-token': token,
+            'client-id': clientId
+          },
+          body: JSON.stringify({ IDX_I: [13, 25, 51, 27, 442, 21] })
+        });
+        if (!res.ok) return 0;
+        const payload = await res.json();
+        const idxData = payload && payload.data && payload.data.IDX_I;
+        if (!idxData) return 0;
+        let updated = 0;
+        BS_INDICES.forEach(idx => {
+          const item = idxData[idx.dhanId];
+          if (item && item.last_price > 0) {
+            idx.price = +item.last_price.toFixed(2);
+            updated++;
+          }
+        });
+        if (idxData['21'] && idxData['21'].last_price > 0) {
+          state.vix = +idxData['21'].last_price.toFixed(2);
+          updated++;
+        }
+        const nifty = BS_INDICES.find(i => i.symbol === 'NIFTY 50');
+        if (nifty) {
+          document.getElementById('niftyPrice').textContent = nifty.price.toLocaleString('en-IN');
+        }
+        return updated;
+      } catch (_) {
+        return 0;
+      }
+    }
+
     async function syncLiveFromServer() {
       const lbl = document.getElementById('statusLabel');
+      const syncBtn = document.getElementById('syncLiveBtn');
+      if (lbl) lbl.textContent = 'Syncing live NSE/BSE quotes...';
+      if (syncBtn) syncBtn.classList.add('opacity-70');
+
+      let liveCount = 0;
+      let sourceName = 'NSE/BSE Close (11 Dec)';
+
+      // 1. Try local Python server if running
       if (window.location.protocol.startsWith('http') && window.location.hostname !== '') {
         try {
           const res = await fetch('/api/market-overview');
@@ -2479,6 +2634,7 @@
                   existing.volumeRatio = eq.volumeRatio;
                   existing.instIntensity = eq.instIntensity;
                   existing.orderFlow = eq.orderFlow;
+                  liveCount++;
                 }
               });
               const nifty = (data.indices || []).find(i => i.symbol === '^NSEI');
@@ -2486,17 +2642,68 @@
                 document.getElementById('niftyPrice').textContent = nifty.price.toLocaleString('en-IN');
                 document.getElementById('niftyChange').textContent = `${nifty.changePct >= 0 ? '+' : ''}${nifty.changePct}%`;
               }
-              lbl.textContent = `Live Server · ${state.funds.length} Funds`;
-              renderOverview();
-              return;
+              sourceName = 'Live Server';
             }
           }
         } catch (_) {}
       }
-      state.stocks.forEach(s => {
-        s.price = +(s.price * (1 + (Math.random() - 0.495) * 0.004)).toFixed(2);
-      });
+
+      // 2. Try DhanHQ v2 if user configured credentials
+      if (liveCount === 0) {
+        const dhanHits = await syncViaDhanHQ();
+        if (dhanHits > 0) {
+          liveCount += dhanHits;
+          sourceName = 'DhanHQ v2 Live';
+        }
+      }
+
+      // 3. Free Zero-Key Live Yahoo Finance Feed for Indices + VIX + Stocks
+      if (liveCount < 10) {
+        const idxTasks = BS_INDICES.map(async idx => {
+          const q = await fetchYahooChart(idx.yahoo);
+          if (q) {
+            idx.price = q.price;
+            idx.change1d = q.changePct;
+            if (q.sigma) idx.sigma = q.sigma;
+            liveCount++;
+          }
+        });
+        const vixTask = fetchYahooChart('^INDIAVIX').then(q => {
+          if (q && q.price > 0) { state.vix = q.price; liveCount++; }
+        });
+        await Promise.all([...idxTasks, vixTask]);
+
+        const nifty = BS_INDICES.find(i => i.symbol === 'NIFTY 50');
+        if (nifty) {
+          document.getElementById('niftyPrice').textContent = nifty.price.toLocaleString('en-IN');
+          const chEl = document.getElementById('niftyChange');
+          chEl.textContent = `${nifty.change1d >= 0 ? '+' : ''}${nifty.change1d}%`;
+          chEl.className = nifty.change1d >= 0 ? 'text-[#30d158] font-medium' : 'text-[#ff453a] font-medium';
+        }
+
+        // Batch fetch all 54 NSE stocks in parallel groups of 12
+        for (let i = 0; i < state.stocks.length; i += 12) {
+          const batch = state.stocks.slice(i, i + 12);
+          await Promise.all(batch.map(async s => {
+            const q = await fetchYahooChart(`${s.symbol}.NS`);
+            if (q) {
+              s.price = q.price;
+              s.change1d = q.changePct;
+              if (q.sigma) s.sigma = q.sigma;
+              liveCount++;
+            }
+          }));
+        }
+        if (liveCount > 0 && sourceName === 'NSE/BSE Close (11 Dec)') {
+          sourceName = 'Yahoo Finance Live';
+        }
+      }
+
+      if (syncBtn) syncBtn.classList.remove('opacity-70');
+      updateMarketStatusUI(sourceName, liveCount);
       renderOverview();
+      if (state.activeTab === 'hotflows') { renderHotList(); renderFlows(); }
+      if (state.activeTab === 'bsalerts' && typeof runBsScanner === 'function') runBsScanner();
     }
 
 
@@ -2504,11 +2711,11 @@
     // 5B. BLACK-SCHOLES MISPRICING SCANNER & PROBABILITY OF PROFIT
     // =========================================================
     const BS_INDICES = [
-      { symbol: 'NIFTY 50', name: 'Nifty 50 Index', type: 'index', price: 25921.80, change1d: 0.79, sigma: 0.145, instIntensity: 74, orderFlow: 'Institutional Accumulation', strikeStep: 50 },
-      { symbol: 'SENSEX', name: 'BSE SENSEX Index', type: 'index', price: 84605.19, change1d: 0.91, sigma: 0.142, instIntensity: 76, orderFlow: 'Institutional Accumulation', strikeStep: 100 },
-      { symbol: 'BANKNIFTY', name: 'Nifty Bank Index', type: 'index', price: 64626.85, change1d: 0.56, sigma: 0.175, instIntensity: 71, orderFlow: 'Institutional Accumulation', strikeStep: 100 },
-      { symbol: 'FINNIFTY', name: 'Nifty Fin Service', type: 'index', price: 29016.05, change1d: 0.73, sigma: 0.165, instIntensity: 66, orderFlow: 'Balanced Retail/Algo Flow', strikeStep: 50 },
-      { symbol: 'MIDCPNIFTY', name: 'Nifty Midcap Select', type: 'index', price: 12840.00, change1d: -0.18, sigma: 0.185, instIntensity: 62, orderFlow: 'Balanced Retail/Algo Flow', strikeStep: 25 }
+      { symbol: 'NIFTY 50', yahoo: '^NSEI', dhanId: '13', name: 'Nifty 50 Index', type: 'index', price: 25921.80, change1d: 0.79, sigma: 0.145, instIntensity: 74, orderFlow: 'Institutional Accumulation', strikeStep: 50 },
+      { symbol: 'SENSEX', yahoo: '^BSESN', dhanId: '51', name: 'BSE SENSEX Index', type: 'index', price: 84605.19, change1d: 0.91, sigma: 0.142, instIntensity: 76, orderFlow: 'Institutional Accumulation', strikeStep: 100 },
+      { symbol: 'BANKNIFTY', yahoo: '^NSEBANK', dhanId: '25', name: 'Nifty Bank Index', type: 'index', price: 64552.90, change1d: 1.07, sigma: 0.175, instIntensity: 71, orderFlow: 'Institutional Accumulation', strikeStep: 100 },
+      { symbol: 'FINNIFTY', yahoo: '^CNXFIN', dhanId: '27', name: 'Nifty Fin Service', type: 'index', price: 28920.05, change1d: 1.39, sigma: 0.165, instIntensity: 66, orderFlow: 'Balanced Retail/Algo Flow', strikeStep: 50 },
+      { symbol: 'MIDCPNIFTY', yahoo: 'NIFTY_MIDCAP_SELECT.NS', dhanId: '442', name: 'Nifty Midcap Select', type: 'index', price: 14538.20, change1d: 0.47, sigma: 0.185, instIntensity: 62, orderFlow: 'Balanced Retail/Algo Flow', strikeStep: 25 }
     ];
 
     function bsNormCdf(x) {
@@ -2832,12 +3039,38 @@
         document.getElementById(id).addEventListener('change', runBsScanner);
       });
       document.getElementById('bsSearchInput').addEventListener('input', runBsScanner);
-      document.getElementById('bsScanNowBtn').addEventListener('click', runBsScanner);
+      document.getElementById('bsScanNowBtn').addEventListener('click', async () => {
+        await syncLiveFromServer();
+        runBsScanner();
+      });
       document.getElementById('bsAutoAlertBtn').addEventListener('click', toggleBsAutoAlert);
+      document.getElementById('openLiveFeedBtn').addEventListener('click', () => {
+        document.getElementById('dhanClientIdInput').value = localStorage.getItem('ip_dhan_client_id') || '';
+        document.getElementById('dhanTokenInput').value = localStorage.getItem('ip_dhan_token') || '';
+        document.getElementById('liveFeedModal').classList.remove('hidden');
+      });
+      document.getElementById('liveFeedCloseBtn').addEventListener('click', () => document.getElementById('liveFeedModal').classList.add('hidden'));
+      document.getElementById('liveFeedModal').addEventListener('click', e => { if (e.target.id === 'liveFeedModal') document.getElementById('liveFeedModal').classList.add('hidden'); });
+      document.getElementById('saveDhanBtn').addEventListener('click', async () => {
+        localStorage.setItem('ip_dhan_client_id', document.getElementById('dhanClientIdInput').value.trim());
+        localStorage.setItem('ip_dhan_token', document.getElementById('dhanTokenInput').value.trim());
+        document.getElementById('liveFeedModal').classList.add('hidden');
+        await syncLiveFromServer();
+      });
+      document.getElementById('clearDhanBtn').addEventListener('click', async () => {
+        localStorage.removeItem('ip_dhan_client_id');
+        localStorage.removeItem('ip_dhan_token');
+        document.getElementById('dhanClientIdInput').value = '';
+        document.getElementById('dhanTokenInput').value = '';
+        document.getElementById('liveFeedModal').classList.add('hidden');
+        await syncLiveFromServer();
+      });
       document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
       document.getElementById('detailModal').addEventListener('click', e => { if (e.target.id === 'detailModal') closeModal(); });
 
       renderOverview();
+      updateMarketStatusUI('11 Dec Close', 0);
+      syncLiveFromServer();
       if (window.lucide) lucide.createIcons();
     });
   </script>
