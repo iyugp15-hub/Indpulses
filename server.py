@@ -129,11 +129,12 @@ FUNDS_ETFS_BONDS = [
 
 _CACHE: Dict[str, Dict] = {}
 CACHE_TTL_SECONDS = 300
+MARKET_CACHE_TTL_SECONDS = 60  # 1-minute fresh cache for scalping
 
 
-def _get_cached(key: str):
+def _get_cached(key: str, ttl: int = CACHE_TTL_SECONDS):
     item = _CACHE.get(key)
-    if item and (time.time() - item["ts"] < CACHE_TTL_SECONDS):
+    if item and (time.time() - item["ts"] < ttl):
         return item["data"]
     return None
 
@@ -195,7 +196,7 @@ async def serve_indect_simulation():
 
 @app.get("/api/market-overview")
 async def get_market_overview():
-    cached = _get_cached("market_overview")
+    cached = _get_cached("market_overview", ttl=MARKET_CACHE_TTL_SECONDS)
     if cached:
         return cached
 
@@ -206,12 +207,13 @@ async def get_market_overview():
             all_symbols.append(sym)
             symbol_meta[sym] = {"name": name, "sector": sector}
 
-    indices = ["^NSEI", "^NSEBANK", "^CNXIT", "^INDIAVIX"]
+    indices = ["^NSEI", "^BSESN", "^NSEBANK", "^CNXIT", "^INDIAVIX"]
     closes, volumes = fetch_historical_closes(all_symbols + indices, period="1mo")
 
     index_cards = []
     index_labels = {
         "^NSEI": "NIFTY 50",
+        "^BSESN": "SENSEX",
         "^NSEBANK": "NIFTY BANK",
         "^CNXIT": "NIFTY IT",
         "^INDIAVIX": "INDIA VIX",
@@ -501,21 +503,4 @@ async def run_sector_monte_carlo(
                 sec_best_stock = stock_entry["symbol"]
 
         if sec_best_stock:
-            sector_summaries.append({
-                "sector": sec,
-                "topPick": sec_best_stock,
-                "topScore": round(sec_best_score, 2),
-            })
-
-    all_stock_results.sort(key=lambda x: x["rankScore"], reverse=True)
-    return {
-        "vixLevel": round(vix_level, 2),
-        "vixRegimeMult": round(vix_regime_mult, 2),
-        "horizonDays": horizon_days,
-        "numPaths": num_paths,
-        "capital": capital,
-        "strategy": strategy,
-        "riskProfile": risk_profile,
-        "sectorSummaries": sector_summaries,
-        "stocks": all_stock_results,
-    }
+            
