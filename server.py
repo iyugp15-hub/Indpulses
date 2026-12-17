@@ -502,7 +502,8 @@ async def run_sector_monte_carlo(
                 sec_best_score = rank_score
                 sec_best_stock = stock_entry["symbol"]
 
-        if sec_best_stock:sector_summaries.append({
+        if sec_best_stock:
+            sector_summaries.append({
                 "sector": sec,
                 "topPick": sec_best_stock,
                 "topScore": round(sec_best_score, 2)
@@ -517,4 +518,225 @@ async def run_sector_monte_carlo(
         "sectorSummaries": sector_summaries,
         "stocks": all_stock_results,
     }
-            
+
+
+# ==========================================================
+# READ-ONLY DHANHQ v2 LIVE DATA (ZERO TRADING / BALANCE SAFE)
+# Set DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN in Render Environment
+# ==========================================================
+import requests as _requests
+
+DHAN_BASE = "https://api.dhan.co/v2"
+DHAN_INDEX_MAP: Dict[str, Dict] = {
+    "NIFTY 50": {"dhan_id": 13, "seg": "IDX_I", "step": 50},
+    "SENSEX": {"dhan_id": 51, "seg": "IDX_I", "step": 100},
+    "BANKNIFTY": {"dhan_id": 25, "seg": "IDX_I", "step": 100},
+    "FINNIFTY": {"dhan_id": 27, "seg": "IDX_I", "step": 50},
+    "MIDCPNIFTY": {"dhan_id": 442, "seg": "IDX_I", "step": 25},
+}
+_DHAN_EXP_CACHE: Dict[str, List[str]] = {}
+_DHAN_OC_CACHE: Dict[str, Dict] = {}
+_DHAN_OC_TS: Dict[str, float] = {}
+_DHAN_LAST_ERROR: str = ""
+_DHAN_CACHE_TTL_SECONDS: float = 3.2  # DhanHQ /optionchain allows 1 req / 3s
+
+ALLOWED_READ_ONLY_DHAN = {
+    "/marketfeed/ltp",
+    "/marketfeed/quote",
+    "/optionchain/expirylist",
+    "/optionchain",
+}
+
+
+def _dhan_read_post(endpoint: str, payload: Dict) -> Dict:
+    if endpoint not in ALLOWED_READ_ONLY_DHAN:
+        raise RuntimeError(f"Blocked non-read-only Dhan endpoint: {endpoint}")
+    global _DHAN_LAST_ERROR
+    cid = os.getenv("DHAN_CLIENT_ID", "").strip()
+    tok = os.getenv("DHAN_ACCESS_TOKEN", "").strip()
+    if not cid and not tok:
+        _DHAN_LAST_ERROR = "Missing DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN in Render Environment"
+        return {"_error": _DHAN_LAST_ERROR}
+    if not cid:
+        _DHAN_LAST_ERROR = "Missing DHAN_CLIENT_ID in Render Environment"
+        return {"_error": _DHAN_LAST_ERROR}
+    if not tok:
+        _DHAN_LAST_ERROR = "Missing DHAN_ACCESS_TOKEN in Render Environment"
+        return {"_error": _DHAN_LAST_ERROR}
+    try:
+        resp = _requests.post(
+            f"{DHAN_BASE}{endpoint}",
+            headers={
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+                "client-id": cid,
+                "access-token": tok,
+            },
+            json=payload,
+            timeout=7,
+        )
+    except Exception as exc:
+        _DHAN_LAST_ERROR = f"Network error calling DhanHQ: {str(exc)[:140]}"
+        return {"_error": _DHAN_LAST_ERROR}
+    if resp.status_code != 200:
+        _DHAN_LAST_ERROR = f"Dhan {resp.status_code}: {resp.text[:160]}"
+        return {"_error": _DHAN_LAST_ERROR}
+    _DHAN_LAST_ERROR = ""
+    return resp.json()
+
+
+def _dhan_fetch_chain(symbol: str, expiry: str = "") -> Dict:
+    sym = symbol.upper().strip()
+    meta = DHAN_INDEX_MAP.get(sym)
+    if not meta:
+        return {"_error": f"Unsupported index: {sym}"}
+
+    exp = expiry.strip()
+    if not exp:
+        if sym in _DHAN_EXP_CACHE and _DHAN_EXP_CACHE[sym]:
+            exp = _DHAN_EXP_CACHE[sym][0]
+        else:
+            exp_raw = _dhan_read_post(
+                "/optionchain/expirylist",
+                {"UnderlyingScrip": meta["dhan_id"], "UnderlyingSeg": meta["seg"]},
+            )
+            exps = exp_raw.get("data") or []
+            if not exps:
+                return {"_error": exp_raw.get("_error", "No expiries returned / token missing")}
+            _DHAN_EXP_CACHE[sym] = exps
+            exp = exps[0]
+
+    ck = f"{sym}_{exp}"
+    now = time.time()
+    if ck in _DHAN_OC_CACHE and (now - _DHAN_OC_TS.get(ck, 0)) < _DHAN_CACHE_TTL_SECONDS:
+        return _DHAN_OC_CACHE[ck]
+
+    raw = _dhan_read_post(
+        "/optionchain",
+        {"UnderlyingScrip": meta["dhan_id"], "UnderlyingSeg": meta["seg"], "Expiry": exp},
+    )
+    if "_error" in raw or not raw.get("data"):
+        return {"_error": raw.get("_error", "Empty option chain response")}
+
+    out = {
+        "symbol": sym,
+        "expiry": exp,
+        "last_price": raw["data"].get("last_price"),
+        "oc": raw["data"].get("oc") or {},
+        "fetched_at": time.strftime("%H:%M:%S"),
+    }
+    _DHAN_OC_CACHE[ck] = out
+    _DHAN_OC_TS[ck] = now
+    return out
+
+
+@app.get("/api/dhan/health")
+async def dhan_health(test: int = Query(0)):
+    cid = bool(os.getenv("DHAN_CLIENT_ID", "").strip())
+    tok = bool(os.getenv("DHAN_ACCESS_TOKEN", "").strip())
+    out = {
+        "status": "ok",
+        "mode": "READ_ONLY_DATA_ONLY",
+        "trading_endpoints": 0,
+        "dhan_configured": cid and tok,
+        "client_id_set": cid,
+        "access_token_set": tok,
+        "cache_ttl_seconds": _DHAN_CACHE_TTL_SECONDS,
+        "last_error": _DHAN_LAST_ERROR,
+        "indices": list(DHAN_INDEX_MAP.keys()),
+    }
+    if test:
+        probe = _dhan_read_post("/optionchain/expirylist", {"UnderlyingScrip": 13, "UnderlyingSeg": "IDX_I"})
+        out["live_probe_ok"] = bool(probe.get("data"))
+        if "_error" in probe:
+            out["live_probe_error"] = probe["_error"]
+        else:
+            out["sample_expiry"] = (probe.get("data") or [None])[0]
+    return out
+
+
+@app.get("/api/option-chain")
+async def api_option_chain(symbol: str = Query("SENSEX"), expiry: str = Query("")):
+    chain = _dhan_fetch_chain(symbol, expiry)
+    if "_error" in chain:
+        return JSONResponse(status_code=503, content={"mode": "READ_ONLY_DATA_ONLY", "error": chain["_error"]})
+
+    strikes = {}
+    for k_str, pair in chain["oc"].items():
+        try:
+            k = int(round(float(k_str)))
+        except ValueError:
+            continue
+        for leg, suf in (("ce", "CE"), ("pe", "PE")):
+            node = pair.get(leg) or {}
+            if node.get("last_price"):
+                strikes[f"{k}_{suf}"] = {
+                    "ltp": node.get("last_price"),
+                    "iv": node.get("implied_volatility"),
+                    "oi": node.get("oi", 0),
+                    "volume": node.get("volume", 0),
+                    "top_bid_price": node.get("top_bid_price"),
+                    "top_bid_quantity": node.get("top_bid_quantity"),
+                    "top_ask_price": node.get("top_ask_price"),
+                    "top_ask_quantity": node.get("top_ask_quantity"),
+                }
+
+    return {
+        "mode": "READ_ONLY_DATA_ONLY",
+        "source": "DhanHQ v2 Live (Render)",
+        "symbol": chain["symbol"],
+        "expiry": chain["expiry"],
+        "spot": chain["last_price"],
+        "fetched_at": chain["fetched_at"],
+        "strikes": strikes,
+    }
+
+
+@app.get("/api/option-depth")
+async def api_option_depth(
+    symbol: str = Query("SENSEX"),
+    strike: int = Query(...),
+    opt_type: str = Query("CE"),
+    expiry: str = Query(""),
+):
+    chain = _dhan_fetch_chain(symbol, expiry)
+    if "_error" in chain:
+        return JSONResponse(status_code=503, content={"mode": "READ_ONLY_DATA_ONLY", "error": chain["_error"]})
+
+    leg_key = "ce" if opt_type.upper() == "CE" else "pe"
+    matched = None
+    for k_str, pair in chain["oc"].items():
+        try:
+            if int(round(float(k_str))) == int(strike):
+                matched = pair.get(leg_key) or {}
+                break
+        except ValueError:
+            continue
+
+    if not matched:
+        return JSONResponse(status_code=404, content={"error": f"Strike {strike} {opt_type} not found"})
+
+    return {
+        "mode": "READ_ONLY_DATA_ONLY",
+        "source": "DhanHQ v2 Live (Render)",
+        "symbol": chain["symbol"],
+        "strike": strike,
+        "opt_type": opt_type.upper(),
+        "expiry": chain["expiry"],
+        "spot": chain["last_price"],
+        "ltp": matched.get("last_price"),
+        "iv": matched.get("implied_volatility"),
+        "oi": matched.get("oi", 0),
+        "volume": matched.get("volume", 0),
+        "top_bid_price": matched.get("top_bid_price"),
+        "top_bid_quantity": matched.get("top_bid_quantity"),
+        "top_ask_price": matched.get("top_ask_price"),
+        "top_ask_quantity": matched.get("top_ask_quantity"),
+        "fetched_at": chain["fetched_at"],
+    }
+
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
