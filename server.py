@@ -502,5 +502,19 @@ async def run_sector_monte_carlo(
                 sec_best_score = rank_score
                 sec_best_stock = stock_entry["symbol"]
 
-        if sec_best_stock:
+        if sec_best_stock:sector_summaries.append({
+                "sector": sec,
+                "topPick": sec_best_stock,
+                "topScore": round(sec_best_score, 2)
+            })
+
+    all_stock_results.sort(key=lambda x: x["rankScore"], reverse=True)
+    return {
+        "vix": round(vix_level, 2),
+        "capital": capital,
+        "strategy": strategy,
+        "horizonDays": horizon_days,
+        "sectorSummaries": sector_summaries,
+        "stocks": all_stock_results,
+    }
             
