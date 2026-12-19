@@ -1178,12 +1178,9 @@
           <select id="lsTfSelect" class="rounded-xl bg-zinc-900 border border-[#0a84ff]/50 px-2.5 py-1.5 text-xs font-semibold text-[#64d2ff] focus:border-[#0a84ff] outline-none">
             <option value="1" selected>TF: 1m</option>
             <option value="5">TF: 5m</option>
+            <option value="15">TF: 15m</option>
           </select>
-          <select id="lsRallySelect" class="rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs font-semibold text-white outline-none" title="Consecutive green candles required">
-            <option value="4">4 Green Candles</option>
-            <option value="5" selected>5 Green Candles</option>
-            <option value="6">6 Green Candles</option>
-          </select>
+          <span id="lsAutoRuleBadge" class="rounded-xl bg-zinc-900/90 border border-[#30d158]/40 px-2.5 py-1.5 text-[11px] font-semibold text-[#30d158] whitespace-nowrap" title="Auto-scales minimum continuous momentum move by option price & index">Auto Momentum: --</span>
           <select id="lsRetraceSelect" class="rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs font-semibold text-white outline-none" title="Expected pullback zone">
             <option value="0.25-0.50" selected>Pullback: 25%–50%</option>
             <option value="0.30-0.50">Pullback: 30%–50%</option>
@@ -1237,6 +1234,23 @@
           <div class="text-[11px] text-zinc-400">Worst Single Loss</div>
           <div id="lsKpiWorst" class="mt-1 text-xl font-bold text-[#ff453a] tabular-nums">₹0</div>
           <div class="mt-0.5 text-[11px] text-zinc-500">Watch trend-day risk</div>
+        </div>
+      </div>
+
+      <!-- Built-In Live Option Candlestick Chart -->
+      <div class="glass rounded-2xl p-4 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Live Option Candlestick Chart</h3>
+            <p class="text-[11px] text-zinc-400">Auto-opens with Liquidity Sweep. Displays <span class="text-[#30d158]">green</span>/<span class="text-[#ff453a]">red</span> candles, <span class="text-[#0a84ff]">25%–50% pullback band</span>, <span class="text-[#ff9f0a]">Target Node</span>, and <span class="text-[#ff453a]">Hard SL</span>.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+            <span id="lsChartTfPill" class="rounded-full bg-[#0a84ff]/15 border border-[#0a84ff]/40 px-2.5 py-0.5 text-[#64d2ff]">1m Candles</span>
+            <span id="lsChartMomentumPill" class="rounded-full bg-zinc-900 border border-zinc-700 px-2.5 py-0.5 text-zinc-300">Momentum: Scanning</span>
+          </div>
+        </div>
+        <div class="relative w-full h-[270px] rounded-xl bg-zinc-950/80 border border-zinc-800/80 overflow-hidden">
+          <canvas id="lsCandleChart" class="w-full h-full block"></canvas>
         </div>
       </div>
 
@@ -4265,22 +4279,259 @@
       }
     }
 
-    function lsGetGreenStreak() {
+    // Built-in auto-scaling continuous momentum database (no manual dropdown needed!)
+    // Scales minimum move by option price tier & index so a ₹200 call isn't judged the same as a ₹50 or ₹500 option
+    function lsGetAutoMomentumRule(price, symbol) {
+      const isSensex = symbol === 'SENSEX';
+      const p = Math.max(15, Number(price) || 150);
+      let pctReq = 0.14; // default ~14% move (e.g. ₹200 -> ~28 pts)
+      if (p < 80) pctReq = 0.22;
+      else if (p < 150) pctReq = 0.17;
+      else if (p < 300) pctReq = 0.14;
+      else if (p < 600) pctReq = 0.11;
+      else pctReq = 0.085;
+      const minFloor = isSensex ? 25 : 14;
+      const minMovePts = Math.max(minFloor, Math.round(p * pctReq));
+      return {
+        minCandles: 3,            // minimum 3 candles in momentum leg
+        maxLookback: 8,           // scans up to 8 recent candles allowing 1 pause/red candle
+        minMovePts,               // auto-scaled point requirement
+        pctReq: Math.round(pctReq * 100),
+        maxSingleCandleShare: 0.68, // rejects freak single-candle spikes (>68% of whole move)
+        minEfficiency: 0.42       // rejects choppy sideways whipsaws
+      };
+    }
+
+    // Detects genuine continuous momentum (ignores single isolated spikes, tolerates small pause/wick inside leg)
+    function lsGetContinuousMomentum() {
       const cs = lsState.candles;
-      if (!cs.length) return { count: 0, low: 0, high: 0 };
-      let count = 0;
-      let i = cs.length - 1;
-      // Exclude latest red confirmation candle if present
-      if (cs[i].close < cs[i].open && i > 0) i--;
-      let high = -Infinity;
-      let low = Infinity;
-      while (i >= 0 && cs[i].close > cs[i].open) {
-        count++;
-        if (cs[i].high > high) high = cs[i].high;
-        if (cs[i].low < low) low = cs[i].low;
-        i--;
+      if (cs.length < 3) return { active: false, count: 0, low: 0, high: 0, move: 0, pct: 0, efficiency: 0, isSpike: false, rule: lsGetAutoMomentumRule(150, lsState.indexSymbol), reason: 'Need 3+ candles' };
+
+      // End leg before latest rejection candle if latest bar is red
+      let endIdx = cs.length - 1;
+      if (cs[endIdx].close < cs[endIdx].open && endIdx >= 3) endIdx--;
+
+      const refPrice = cs[Math.max(0, endIdx - 3)].open || cs[endIdx].close;
+      const rule = lsGetAutoMomentumRule(refPrice, lsState.indexSymbol);
+
+      let best = { active: false, count: 0, low: 0, high: 0, move: 0, pct: 0, efficiency: 0, isSpike: false, rule, reason: 'No momentum leg' };
+      const maxLen = Math.min(rule.maxLookback, endIdx + 1);
+
+      for (let len = rule.minCandles; len <= maxLen; len++) {
+        const startIdx = endIdx - len + 1;
+        const win = cs.slice(startIdx, endIdx + 1);
+        const startOpen = win[0].open;
+        const endClose = win[win.length - 1].close;
+        const netMove = endClose - startOpen;
+        if (netMove <= 0) continue;
+
+        let low = Infinity, high = -Infinity;
+        let maxBarGain = 0;
+        let totalRange = 0;
+        let greenCount = 0;
+        let pauseCount = 0;
+
+        for (const c of win) {
+          if (c.low < low) low = c.low;
+          if (c.high > high) high = c.high;
+          const gain = Math.max(0, c.close - c.open);
+          if (gain > maxBarGain) maxBarGain = gain;
+          totalRange += Math.max(0.5, c.high - c.low);
+          if (c.close >= c.open) greenCount++;
+          else pauseCount++;
+        }
+
+        const singleShare = netMove > 0 ? (maxBarGain / netMove) : 1;
+        const isSpike = singleShare > rule.maxSingleCandleShare;
+        const efficiency = totalRange > 0 ? (netMove / totalRange) : 0;
+        const pct = startOpen > 0 ? (netMove / startOpen) * 100 : 0;
+
+        // Allow up to 1 pause/red candle inside a 3-5 bar leg (or 2 inside a 6-8 bar leg)
+        const maxPauseAllowed = len >= 6 ? 2 : 1;
+        const qualified = (netMove >= rule.minMovePts)
+          && !isSpike
+          && (efficiency >= rule.minEfficiency)
+          && (pauseCount <= maxPauseAllowed)
+          && (greenCount >= 2);
+
+        if (qualified && netMove >= best.move) {
+          best = {
+            active: true,
+            count: len,
+            greenCount,
+            pauseCount,
+            low,
+            high,
+            move: +netMove.toFixed(2),
+            pct: +pct.toFixed(1),
+            efficiency: +efficiency.toFixed(2),
+            isSpike: false,
+            rule,
+            reason: `Continuous +${netMove.toFixed(1)} pts (+${pct.toFixed(1)}%) over ${len} bars`
+          };
+        } else if (!best.active && netMove >= rule.minMovePts && isSpike) {
+          best = {
+            active: false,
+            count: len,
+            low, high,
+            move: +netMove.toFixed(2),
+            pct: +pct.toFixed(1),
+            efficiency: +efficiency.toFixed(2),
+            isSpike: true,
+            rule,
+            reason: `Spike ignored (${Math.round(singleShare * 100)}% in 1 candle)`
+          };
+        }
       }
-      return { count, low: isFinite(low) ? low : 0, high: isFinite(high) ? high : 0 };
+
+      // If no qualifying leg yet, report best current progress for UI readout
+      if (!best.active && !best.isSpike && endIdx >= 2) {
+        const w3 = cs.slice(endIdx - 2, endIdx + 1);
+        const m3 = +(w3[w3.length - 1].close - w3[0].open).toFixed(2);
+        best.move = Math.max(0, m3);
+        best.count = 3;
+        best.low = Math.min(...w3.map(c => c.low));
+        best.high = Math.max(...w3.map(c => c.high));
+        best.reason = `Building (${best.move.toFixed(1)} / ${rule.minMovePts} pts req)`;
+      }
+      return best;
+    }
+
+    // Backwards-compatible helper name for streak pills
+    function lsGetGreenStreak() {
+      return lsGetContinuousMomentum();
+    }
+
+    function lsDrawCandleChart(pb) {
+      const canvas = document.getElementById('lsCandleChart');
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(280, Math.round(rect.width));
+      const H = Math.max(200, Math.round(rect.height));
+      if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+        canvas.width = W * dpr;
+        canvas.height = H * dpr;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const cs = lsState.candles.slice(-32);
+      if (!cs.length) {
+        ctx.fillStyle = '#71717a';
+        ctx.font = '12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Waiting for option candle data...', W / 2, H / 2);
+        return;
+      }
+
+      const pad = { top: 18, right: 64, bottom: 26, left: 10 };
+      const cw = W - pad.left - pad.right;
+      const ch = H - pad.top - pad.bottom;
+
+      let minP = Math.min(...cs.map(c => c.low));
+      let maxP = Math.max(...cs.map(c => c.high));
+      if (pb) {
+        minP = Math.min(minP, pb.zoneLow, pb.target);
+        maxP = Math.max(maxP, pb.zoneHigh);
+      }
+      if (lsState.openTrade) {
+        minP = Math.min(minP, lsState.openTrade.target, lsState.openTrade.entry);
+        maxP = Math.max(maxP, lsState.openTrade.hardSl, lsState.openTrade.entry);
+      }
+      const margin = Math.max(2, (maxP - minP) * 0.14);
+      minP -= margin;
+      maxP += margin;
+      const yOf = (p) => pad.top + ((maxP - p) / Math.max(0.01, maxP - minP)) * ch;
+
+      // Grid lines & right price axis
+      ctx.strokeStyle = 'rgba(63, 63, 70, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#a1a1aa';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      for (let i = 0; i <= 4; i++) {
+        const p = minP + ((maxP - minP) * i) / 4;
+        const y = yOf(p);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(W - pad.right, y);
+        ctx.stroke();
+        ctx.fillText(`₹${p.toFixed(1)}`, W - pad.right + 6, y + 3);
+      }
+
+      // Draw 25%-50% pullback zone band
+      if (pb) {
+        const yTop = yOf(pb.zoneHigh);
+        const yBot = yOf(pb.zoneLow);
+        ctx.fillStyle = 'rgba(10, 132, 255, 0.14)';
+        ctx.fillRect(pad.left, yTop, cw, Math.max(2, yBot - yTop));
+      }
+
+      // Draw candlesticks
+      const stepX = cw / Math.max(1, cs.length);
+      const bodyW = Math.max(3, Math.min(14, stepX * 0.62));
+      cs.forEach((c, idx) => {
+        const cx = pad.left + idx * stepX + stepX / 2;
+        const bull = c.close >= c.open;
+        const col = bull ? '#30d158' : '#ff453a';
+        const yH = yOf(c.high);
+        const yL = yOf(c.low);
+        const yO = yOf(c.open);
+        const yC = yOf(c.close);
+
+        // Wick
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, yH);
+        ctx.lineTo(cx, yL);
+        ctx.stroke();
+
+        // Body
+        ctx.fillStyle = col;
+        const top = Math.min(yO, yC);
+        const bh = Math.max(2, Math.abs(yC - yO));
+        ctx.fillRect(cx - bodyW / 2, top, bodyW, bh);
+      });
+
+      // Helper for dashed horizontal levels
+      const drawLevel = (price, label, color) => {
+        if (!price || price < minP || price > maxP) return;
+        const y = yOf(price);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(W - pad.right, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = color;
+        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(label, pad.left + 6, Math.max(pad.top + 10, y - 4));
+        ctx.restore();
+      };
+
+      if (pb) drawLevel(pb.target, `TARGET ₹${pb.target.toFixed(1)} (${pb.retracePct}%)`, '#ff9f0a');
+      if (lsState.openTrade) {
+        drawLevel(lsState.openTrade.avgEntry, `ENTRY ₹${lsState.openTrade.avgEntry.toFixed(1)}`, '#64d2ff');
+        drawLevel(lsState.openTrade.hardSl, `SL ₹${lsState.openTrade.hardSl.toFixed(1)}`, '#ff453a');
+      }
+
+      // Time labels
+      ctx.fillStyle = '#71717a';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      const labelStep = Math.max(1, Math.floor(cs.length / 5));
+      for (let i = 0; i < cs.length; i += labelStep) {
+        const cx = pad.left + i * stepX + stepX / 2;
+        const t = new Date(cs[i].startMs).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+        ctx.fillText(t, cx, H - 8);
+      }
     }
 
     function lsFindPullbackTarget(rallyLow, rallyHigh) {
@@ -4319,7 +4570,7 @@
       const streak = lsGetGreenStreak();
       const confirmedReject = (last.close < last.open) || (last.high >= prev.high && last.close < prev.close);
 
-      if (streak.count >= lsState.rallyCount && confirmedReject) {
+      if ((streak.active || simulated) && confirmedReject) {
         const pb = lsFindPullbackTarget(streak.low, streak.high);
         const minGoodPts = lsState.indexSymbol === 'SENSEX' ? 25 : 12;
         const entry = +(curPrice || last.close).toFixed(2);
@@ -4476,9 +4727,11 @@
       const rallyLow = p;
       for (let i = 6; i >= 1; i--) {
         const o = +p.toFixed(2);
-        const c = +(o + step * (0.8 + Math.random() * 0.5)).toFixed(2);
+        // Include 1 realistic small pause/pullback candle (i === 4) inside the continuous momentum rally
+        const delta = i === 4 ? -step * 0.25 : step * (0.95 + Math.random() * 0.35);
+        const c = +(Math.max(10, o + delta)).toFixed(2);
         const v = i === 3 ? 6800 : Math.round(900 + Math.random() * 900);
-        lsState.candles.push({ startMs: now - i * tfMs, open: o, high: +(c + 1.5).toFixed(2), low: +(o - 1).toFixed(2), close: c, vol: v });
+        lsState.candles.push({ startMs: now - i * tfMs, open: o, high: +(Math.max(o, c) + 1.8).toFixed(2), low: +(Math.min(o, c) - 1.2).toFixed(2), close: c, vol: v });
         lsAddVolNode(o, v * 0.6);
         lsAddVolNode(c, v * 0.4);
         p = c;
@@ -4510,11 +4763,28 @@
       document.getElementById('lsKpiLot').textContent = `Lot size: ${lsLotSize()} qty`;
       document.getElementById('lsKpiModeHint').textContent = lsState.mode === 'scale12' ? 'Test: 1+2 Lots Scale-In' : 'Fixed 1 Lot + SL';
 
-      const streak = lsGetGreenStreak();
-      document.getElementById('lsStreakPill').textContent = `Streak: ${streak.count} green`;
+      const streak = lsGetContinuousMomentum();
+      const autoBadge = document.getElementById('lsAutoRuleBadge');
+      if (autoBadge && streak.rule) {
+        autoBadge.textContent = `Auto Momentum: ≥+${streak.rule.minMovePts} pts (${streak.rule.pctReq}%) · ≥3 bars`;
+      }
+      const tfPill = document.getElementById('lsChartTfPill');
+      if (tfPill) tfPill.textContent = `${lsState.tfMin}m Candles`;
+      const momPill = document.getElementById('lsChartMomentumPill');
+      if (momPill) {
+        momPill.textContent = streak.reason || 'Scanning';
+        momPill.className = streak.active
+          ? 'rounded-full bg-[#30d158]/20 border border-[#30d158]/50 px-2.5 py-0.5 text-[#30d158]'
+          : (streak.isSpike
+            ? 'rounded-full bg-[#ff9f0a]/20 border border-[#ff9f0a]/50 px-2.5 py-0.5 text-[#ff9f0a]'
+            : 'rounded-full bg-zinc-900 border border-zinc-700 px-2.5 py-0.5 text-zinc-300');
+      }
+      document.getElementById('lsStreakPill').textContent = streak.active
+        ? `Momentum: +${streak.move} pts (${streak.count}b)`
+        : (streak.isSpike ? 'Spike Ignored' : `Leg: +${(streak.move || 0).toFixed(1)} pts`);
 
       let pb = null;
-      if (streak.count >= 2 && streak.high > streak.low) {
+      if (streak.high > streak.low && streak.move > 0) {
         pb = lsFindPullbackTarget(streak.low, streak.high);
         document.getElementById('lsKpiTarget').textContent = `₹${pb.target.toFixed(2)}`;
         document.getElementById('lsKpiTargetDist').textContent = `${pb.distPts.toFixed(1)} pts · ${pb.retracePct}% retrace`;
@@ -4522,6 +4792,7 @@
         document.getElementById('lsKpiTarget').textContent = '--';
         document.getElementById('lsKpiTargetDist').textContent = '25%–50% retrace node';
       }
+      lsDrawCandleChart(pb);
 
       // Open trade box & banner
       const openBox = document.getElementById('lsOpenTradeBox');
@@ -4554,8 +4825,8 @@
         statusBadge.textContent = 'IDLE';
         statusBadge.className = 'rounded-full bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-400';
         bannerDot.className = 'h-3 w-3 rounded-full bg-zinc-500 shrink-0';
-        headline.textContent = `Monitoring ${lsState.indexSymbol} ${lsState.strike} ${lsState.optType} (${lsState.tfMin}m) for ${lsState.rallyCount} consecutive green candles...`;
-        sub.textContent = `Current green streak: ${streak.count}/${lsState.rallyCount} · Paper signals only (zero real orders placed).`;
+        headline.textContent = `Monitoring ${lsState.indexSymbol} ${lsState.strike} ${lsState.optType} (${lsState.tfMin}m) for continuous momentum (auto ≥+${streak.rule.minMovePts} pts, spikes ignored)...`;
+        sub.textContent = `Status: ${streak.reason} · Paper signals only (zero real orders placed).`;
         pill.textContent = 'WAITING';
         pill.className = 'rounded-full bg-zinc-900 border border-zinc-700 px-3 py-1 text-[11px] font-semibold text-zinc-300 whitespace-nowrap';
         openBox.innerHTML = `No open paper trade. Waiting for a continuous rally + liquidity node + rejection confirmation (or click <strong class="text-white">Test Setup</strong> to simulate one).`;
@@ -4776,10 +5047,7 @@
         lsResetSeries(true);
         renderLiqSweepTab();
       });
-      document.getElementById('lsRallySelect').addEventListener('change', (e) => {
-        lsState.rallyCount = parseInt(e.target.value, 10) || 5;
-        lsRenderUI();
-      });
+      // Auto Momentum rule adjusts automatically by option price & index
       document.getElementById('lsRetraceSelect').addEventListener('change', (e) => {
         lsState.retraceRange = e.target.value;
         lsRenderUI();
