@@ -151,6 +151,9 @@
         <button type="button" data-tab="bsalerts" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5">
           <span class="h-1.5 w-1.5 rounded-full bg-[#ff9f0a] animate-pulse"></span>BS Scanner &amp; Alerts
         </button>
+        <button type="button" data-tab="liqsweep" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5">
+          <span class="h-1.5 w-1.5 rounded-full bg-[#64d2ff]"></span>Liquidity Sweep
+        </button>
       </div>
     </nav>
   </header>
@@ -1145,6 +1148,166 @@
       </div>
     </section>
 
+
+    <!-- LIQUIDITY SWEEP PULLBACK LAB (PAPER / SIGNAL ONLY — ZERO REAL ORDERS) -->
+    <section id="tab-liqsweep" class="tab-panel hidden space-y-4">
+      <!-- Top Controls -->
+      <div class="glass rounded-2xl p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="h-2.5 w-2.5 rounded-full bg-[#64d2ff] shadow-[0_0_10px_#64d2ff]"></span>
+            <h2 class="text-base font-semibold text-white">Liquidity Sweep Pullback Lab</h2>
+            <span class="rounded-full bg-[#30d158]/15 border border-[#30d158]/40 px-2.5 py-0.5 text-[10px] font-semibold text-[#30d158]">PAPER ONLY · NO REAL ORDERS</span>
+            <span id="lsSourceBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-2.5 py-0.5 text-[10px] font-medium text-zinc-300">Checking feed...</span>
+          </div>
+          <p class="text-xs text-zinc-400 mt-0.5">Detects continuous green-candle rallies, maps volume-at-price liquidity nodes inside the <span class="text-white font-semibold">25%–50% pullback zone</span>, waits for rejection confirmation, and logs every trade permanently.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="lsIndexSelect" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-white focus:border-[#0a84ff] outline-none">
+            <option value="NIFTY 50">NIFTY 50</option>
+            <option value="SENSEX">SENSEX</option>
+            <option value="BANKNIFTY">BANKNIFTY</option>
+            <option value="FINNIFTY">FINNIFTY</option>
+            <option value="MIDCPNIFTY">MIDCPNIFTY</option>
+          </select>
+          <select id="lsStrikeSelect" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-white tabular-nums focus:border-[#0a84ff] outline-none"></select>
+          <div class="inline-flex rounded-xl bg-zinc-950 border border-zinc-800 p-0.5">
+            <button type="button" id="lsTypeCE" class="rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition">CE</button>
+            <button type="button" id="lsTypePE" class="rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition">PE</button>
+          </div>
+          <select id="lsTfSelect" class="rounded-xl bg-zinc-900 border border-[#0a84ff]/50 px-2.5 py-1.5 text-xs font-semibold text-[#64d2ff] focus:border-[#0a84ff] outline-none">
+            <option value="1" selected>TF: 1m</option>
+            <option value="5">TF: 5m</option>
+          </select>
+          <select id="lsRallySelect" class="rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs font-semibold text-white outline-none" title="Consecutive green candles required">
+            <option value="4">4 Green Candles</option>
+            <option value="5" selected>5 Green Candles</option>
+            <option value="6">6 Green Candles</option>
+          </select>
+          <select id="lsRetraceSelect" class="rounded-xl bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-xs font-semibold text-white outline-none" title="Expected pullback zone">
+            <option value="0.25-0.50" selected>Pullback: 25%–50%</option>
+            <option value="0.30-0.50">Pullback: 30%–50%</option>
+            <option value="0.25-0.38">Pullback: 25%–38%</option>
+          </select>
+          <select id="lsModeSelect" class="rounded-xl bg-zinc-900 border border-[#ff9f0a]/50 px-2.5 py-1.5 text-xs font-semibold text-[#ff9f0a] outline-none" title="Paper test position sizing mode">
+            <option value="fixed" selected>Mode: Fixed 1 Lot + SL</option>
+            <option value="scale12">Test: 1+2 Lots Scale-In</option>
+          </select>
+          <button id="lsSimSignalBtn" type="button" class="inline-flex items-center gap-1.5 rounded-full bg-zinc-800 border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-700 transition" title="Generate a simulated rally + sweep setup to test your target/history logic">
+            Test Setup
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Signal Banner -->
+      <div id="lsSignalBanner" class="glass rounded-2xl p-3.5 border border-[#0a84ff]/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <span id="lsSignalDot" class="h-3 w-3 rounded-full bg-zinc-500 shrink-0"></span>
+          <div class="text-xs">
+            <span id="lsSignalHeadline" class="font-semibold text-white">Monitoring for 5 consecutive green candles + rejection confirmation...</span>
+            <span id="lsSignalSub" class="block text-zinc-400 mt-0.5">Paper signals only. Live DhanHQ feed updates every ~3s when connected.</span>
+          </div>
+        </div>
+        <div id="lsActionPill" class="rounded-full bg-zinc-900 border border-zinc-700 px-3 py-1 text-[11px] font-semibold text-zinc-300 whitespace-nowrap">WAITING</div>
+      </div>
+
+      <!-- KPI Row -->
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Active Option LTP</div>
+          <div id="lsKpiLtp" class="mt-1 text-xl font-bold text-white tabular-nums">--</div>
+          <div id="lsKpiLot" class="mt-0.5 text-[11px] text-zinc-500">Lot size: --</div>
+        </div>
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Next Liquidity Target</div>
+          <div id="lsKpiTarget" class="mt-1 text-xl font-bold text-[#64d2ff] tabular-nums">--</div>
+          <div id="lsKpiTargetDist" class="mt-0.5 text-[11px] text-zinc-400">25%–50% retrace node</div>
+        </div>
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Paper Trades</div>
+          <div id="lsKpiTrades" class="mt-1 text-xl font-bold text-white tabular-nums">0</div>
+          <div id="lsKpiWinRate" class="mt-0.5 text-[11px] text-zinc-400">Win rate: --</div>
+        </div>
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Cumulative Paper P&amp;L</div>
+          <div id="lsKpiPnl" class="mt-1 text-xl font-bold text-white tabular-nums">₹0</div>
+          <div id="lsKpiModeHint" class="mt-0.5 text-[11px] text-zinc-500">Fixed 1 Lot + SL</div>
+        </div>
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Worst Single Loss</div>
+          <div id="lsKpiWorst" class="mt-1 text-xl font-bold text-[#ff453a] tabular-nums">₹0</div>
+          <div class="mt-0.5 text-[11px] text-zinc-500">Watch trend-day risk</div>
+        </div>
+      </div>
+
+      <!-- Heatmap + Open Position Panel -->
+      <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <!-- Volume-at-Price Liquidity Heatmap -->
+        <div class="glass rounded-2xl p-4 lg:col-span-7 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Option Volume-at-Price Liquidity Heatmap</h3>
+              <p class="text-[11px] text-zinc-400">Brighter cyan bars = heavier traded volume nodes where liquidity pools sit. Highlighted band = <span class="text-[#ff9f0a]">25%–50% pullback target zone</span>.</p>
+            </div>
+            <span id="lsStreakPill" class="rounded-full bg-zinc-900 border border-zinc-700 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300">Streak: 0 green</span>
+          </div>
+          <div id="lsHeatmapContainer" class="space-y-1 max-h-[340px] overflow-y-auto pr-1 text-xs tabular-nums"></div>
+        </div>
+
+        <!-- OI Wall & Active Paper Trade Card -->
+        <div class="glass rounded-2xl p-4 lg:col-span-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-white">Active Paper Trade &amp; OI Context</h3>
+            <span id="lsOpenStatusBadge" class="rounded-full bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">IDLE</span>
+          </div>
+          <div id="lsOpenTradeBox" class="rounded-xl bg-zinc-950/70 border border-zinc-800 p-3 text-xs text-zinc-400">
+            No open paper trade. Waiting for a continuous rally + liquidity node + rejection confirmation (or click <strong class="text-white">Test Setup</strong> to simulate one).
+          </div>
+          <div class="border-t border-zinc-800/80 pt-3">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Nearby Strike OI Walls</span>
+              <span id="lsOiNote" class="text-[10px] text-zinc-500">Live Dhan /option-chain</span>
+            </div>
+            <div id="lsOiWalls" class="space-y-1.5 text-xs tabular-nums"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Persistent Paper Trade History Table -->
+      <div class="glass rounded-2xl p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Strategy Trade History (Saved Permanently)</h3>
+            <p class="text-[11px] text-zinc-400">Every generated signal is logged here to test <strong class="text-white">Fixed 1 Lot + SL</strong> vs <strong class="text-[#ff9f0a]">1+2 Lots Scale-In</strong> across winning &amp; losing setups.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="lsExportCsvBtn" type="button" class="rounded-full bg-zinc-900 border border-zinc-700 px-3 py-1 text-[11px] font-medium text-zinc-200 hover:text-white transition">Export CSV</button>
+            <button id="lsClearHistoryBtn" type="button" class="rounded-full bg-[#ff453a]/15 border border-[#ff453a]/40 px-3 py-1 text-[11px] font-medium text-[#ff8a80] hover:bg-[#ff453a]/25 transition">Clear Log</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs tabular-nums">
+            <thead class="border-b border-zinc-800 text-[10px] uppercase tracking-wider text-zinc-500">
+              <tr>
+                <th class="py-2 pr-3">Time</th>
+                <th class="py-2 pr-3">Contract</th>
+                <th class="py-2 pr-3">Mode</th>
+                <th class="py-2 pr-3">Entry / Avg</th>
+                <th class="py-2 pr-3">Add-On (2L)</th>
+                <th class="py-2 pr-3">Target</th>
+                <th class="py-2 pr-3">Hard SL</th>
+                <th class="py-2 pr-3">Exit</th>
+                <th class="py-2 pr-3">Pts</th>
+                <th class="py-2 pr-3">Est. P&amp;L</th>
+                <th class="py-2">Status</th>
+              </tr>
+            </thead>
+            <tbody id="lsHistoryBody" class="divide-y divide-zinc-800/60 text-zinc-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- Detail Modal (Full Holdings + Stock A-Z) -->
@@ -1559,6 +1722,7 @@
       if (resolved === 'today') renderToday();
       if (resolved === 'bsalerts') runBsScanner();
       if (resolved === 'orderflow') renderOrderFlowTab();
+      if (resolved === 'liqsweep') renderLiqSweepTab();
     }
 
     // =========================================================
@@ -4003,6 +4167,474 @@
       }, 1000);
     }
 
+
+    // =========================================================
+    // 5B. LIQUIDITY SWEEP PULLBACK LAB (PAPER ONLY — ZERO ORDERS)
+    // =========================================================
+    const LS_LOT_SIZES = {
+      'NIFTY 50': 75,
+      'SENSEX': 20,
+      'BANKNIFTY': 30,
+      'FINNIFTY': 65,
+      'MIDCPNIFTY': 120
+    };
+    const LS_HIST_KEY = 'indiapulse_liqsweep_history_v1';
+
+    const lsState = {
+      indexSymbol: 'NIFTY 50',
+      strike: null,
+      optType: 'CE',
+      tfMin: 1,
+      rallyCount: 5,
+      retraceRange: '0.25-0.50',
+      mode: 'fixed', // 'fixed' or 'scale12'
+      candles: [],   // { startMs, open, high, low, close, vol }
+      volNodes: {},  // priceBucket -> cumulative volume
+      oiWalls: [],
+      openTrade: null,
+      history: [],
+      lastQuote: null,
+      source: 'Checking feed...',
+      dhanErr: '',
+      timer: null,
+      pollBusy: false
+    };
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(LS_HIST_KEY) || '[]');
+      if (Array.isArray(saved)) lsState.history = saved;
+    } catch (_) {}
+
+    function lsSaveHistory() {
+      try { localStorage.setItem(LS_HIST_KEY, JSON.stringify(lsState.history.slice(0, 200))); } catch (_) {}
+    }
+
+    function lsLotSize() {
+      return LS_LOT_SIZES[lsState.indexSymbol] || 75;
+    }
+
+    function lsPopulateStrikes(preferredStrike = null) {
+      const idxObj = getOrderFlowIndexObj(lsState.indexSymbol);
+      const step = idxObj.step || (lsState.indexSymbol === 'SENSEX' || lsState.indexSymbol === 'BANKNIFTY' ? 100 : 50);
+      const atm = Math.round(idxObj.price / step) * step;
+      const sel = document.getElementById('lsStrikeSelect');
+      if (!sel) return;
+      sel.innerHTML = '';
+      for (let i = -10; i <= 10; i++) {
+        const st = atm + i * step;
+        const opt = document.createElement('option');
+        opt.value = st;
+        opt.textContent = `${st} ${lsState.optType}${i === 0 ? ' (ATM)' : ''}`;
+        sel.appendChild(opt);
+      }
+      const chosen = preferredStrike && [...sel.options].some(o => Number(o.value) === Number(preferredStrike)) ? preferredStrike : atm;
+      sel.value = chosen;
+      lsState.strike = Number(chosen);
+    }
+
+    function lsAddVolNode(price, vol) {
+      if (!price || price <= 0) return;
+      const step = lsState.indexSymbol === 'SENSEX' ? 5 : 2;
+      const bucket = Math.round(price / step) * step;
+      lsState.volNodes[bucket] = (lsState.volNodes[bucket] || 0) + Math.max(1, Math.round(vol || 0));
+    }
+
+    function lsResetSeries(seedDemo = true) {
+      const idxObj = getOrderFlowIndexObj(lsState.indexSymbol);
+      const base = resolveOptionBasePrice(idxObj, lsState.strike, lsState.optType);
+      const startLtp = Math.max(25, +base.ltp.toFixed(2));
+      lsState.candles = [];
+      lsState.volNodes = {};
+      lsState.openTrade = null;
+      if (seedDemo) {
+        const now = Date.now();
+        const tfMs = lsState.tfMin * 60000;
+        let p = startLtp;
+        for (let i = 14; i >= 1; i--) {
+          const drift = (Math.random() - 0.48) * (lsState.indexSymbol === 'SENSEX' ? 8 : 3.5);
+          const o = +p.toFixed(2);
+          const c = +(Math.max(5, o + drift)).toFixed(2);
+          const h = +(Math.max(o, c) + Math.random() * 2.5).toFixed(2);
+          const l = +(Math.max(1, Math.min(o, c) - Math.random() * 2.5)).toFixed(2);
+          const v = Math.round(450 + Math.random() * 900);
+          lsState.candles.push({ startMs: now - i * tfMs, open: o, high: h, low: l, close: c, vol: v });
+          lsAddVolNode(o, v * 0.4);
+          lsAddVolNode(c, v * 0.6);
+          p = c;
+        }
+      }
+    }
+
+    function lsGetGreenStreak() {
+      const cs = lsState.candles;
+      if (!cs.length) return { count: 0, low: 0, high: 0 };
+      let count = 0;
+      let i = cs.length - 1;
+      // Exclude latest red confirmation candle if present
+      if (cs[i].close < cs[i].open && i > 0) i--;
+      let high = -Infinity;
+      let low = Infinity;
+      while (i >= 0 && cs[i].close > cs[i].open) {
+        count++;
+        if (cs[i].high > high) high = cs[i].high;
+        if (cs[i].low < low) low = cs[i].low;
+        i--;
+      }
+      return { count, low: isFinite(low) ? low : 0, high: isFinite(high) ? high : 0 };
+    }
+
+    function lsFindPullbackTarget(rallyLow, rallyHigh) {
+      const move = rallyHigh - rallyLow;
+      const [rMin, rMax] = lsState.retraceRange.split('-').map(Number);
+      const zoneHigh = +(rallyHigh - move * rMin).toFixed(2);
+      const zoneLow = +(rallyHigh - move * rMax).toFixed(2);
+
+      // Find heaviest traded volume node inside [zoneLow, zoneHigh]
+      let bestPrice = null;
+      let bestVol = -1;
+      Object.entries(lsState.volNodes).forEach(([k, v]) => {
+        const px = Number(k);
+        if (px >= zoneLow && px <= zoneHigh && v > bestVol) {
+          bestVol = v;
+          bestPrice = px;
+        }
+      });
+
+      // Fallback midpoint (35% retrace) if no volume node yet in band
+      if (bestPrice === null) {
+        bestPrice = +(rallyHigh - move * ((rMin + rMax) / 2)).toFixed(2);
+      }
+      const distPts = +(rallyHigh - bestPrice).toFixed(2);
+      const retracePct = move > 0 ? Math.round(((rallyHigh - bestPrice) / move) * 100) : 0;
+      return { target: +bestPrice.toFixed(2), distPts, retracePct, zoneLow, zoneHigh, move: +move.toFixed(2) };
+    }
+
+    function lsCheckAndOpenSignal(curPrice, simulated = false) {
+      if (lsState.openTrade) return;
+      const cs = lsState.candles;
+      if (cs.length < lsState.rallyCount + 1) return;
+
+      const last = cs[cs.length - 1];
+      const prev = cs[cs.length - 2];
+      const streak = lsGetGreenStreak();
+      const confirmedReject = (last.close < last.open) || (last.high >= prev.high && last.close < prev.close);
+
+      if (streak.count >= lsState.rallyCount && confirmedReject) {
+        const pb = lsFindPullbackTarget(streak.low, streak.high);
+        const minGoodPts = lsState.indexSymbol === 'SENSEX' ? 25 : 12;
+        const entry = +(curPrice || last.close).toFixed(2);
+        const targetPts = +(entry - pb.target).toFixed(2);
+        const isGood = targetPts >= minGoodPts;
+        const hardSl = +(streak.high + (lsState.indexSymbol === 'SENSEX' ? 18 : 8)).toFixed(2);
+        const addOnTrigger = +(streak.high + (lsState.indexSymbol === 'SENSEX' ? 25 : 10)).toFixed(2);
+
+        if (!isGood && !simulated) {
+          document.getElementById('lsSignalHeadline').textContent = `SKIPPED: ${streak.count} green rally rejected, but liquidity target is only ${Math.max(0, targetPts).toFixed(1)} pts away (min ${minGoodPts} pts).`;
+          document.getElementById('lsActionPill').textContent = 'SKIP (SMALL)';
+          document.getElementById('lsActionPill').className = 'rounded-full bg-[#ff9f0a]/15 border border-[#ff9f0a]/50 px-3 py-1 text-[11px] font-semibold text-[#ff9f0a] whitespace-nowrap';
+          return;
+        }
+
+        const now = new Date();
+        const trade = {
+          id: now.getTime(),
+          time: now.toLocaleTimeString('en-IN', { hour12: false }),
+          contract: `${lsState.indexSymbol} ${lsState.strike} ${lsState.optType} (${lsState.tfMin}m)`,
+          mode: lsState.mode === 'scale12' ? '1+2 Lots' : '1 Lot SL',
+          modeKey: lsState.mode,
+          lots: 1,
+          lotSize: lsLotSize(),
+          entry,
+          avgEntry: entry,
+          addOnTriggered: false,
+          addOnTrigger,
+          addOnPrice: null,
+          target: pb.target,
+          targetPts: +Math.max(1, targetPts).toFixed(2),
+          retracePct: pb.retracePct,
+          hardSl,
+          exit: null,
+          pts: 0,
+          pnl: 0,
+          status: 'OPEN',
+          rallyCandles: streak.count
+        };
+        lsState.openTrade = trade;
+        lsState.history.unshift(trade);
+        lsSaveHistory();
+      }
+    }
+
+    function lsUpdateOpenTrade(curPrice) {
+      const t = lsState.openTrade;
+      if (!t || !curPrice || curPrice <= 0) return;
+
+      // Scale-in test mode: add 2 more lots if price sweeps above rally high
+      if (t.modeKey === 'scale12' && !t.addOnTriggered && curPrice >= t.addOnTrigger) {
+        t.addOnTriggered = true;
+        t.addOnPrice = +curPrice.toFixed(2);
+        t.avgEntry = +(((t.entry * 1) + (curPrice * 2)) / 3).toFixed(2);
+        t.lots = 3;
+        // Adjust target to cost-to-cost / small profit after averaging
+        t.target = +(t.avgEntry - (lsState.indexSymbol === 'SENSEX' ? 15 : 6)).toFixed(2);
+        // Safety cap SL in paper mode so runaway trend day loss is logged honestly
+        t.hardSl = +(curPrice + (lsState.indexSymbol === 'SENSEX' ? 80 : 35)).toFixed(2);
+        lsSaveHistory();
+      }
+
+      if (curPrice <= t.target) {
+        t.exit = +curPrice.toFixed(2);
+        t.pts = +(t.avgEntry - t.exit).toFixed(2);
+        t.pnl = Math.round(t.pts * t.lots * t.lotSize);
+        t.status = t.addOnTriggered ? 'COST/PROFIT ✓' : 'TARGET ✓';
+        lsState.openTrade = null;
+        lsSaveHistory();
+      } else if (curPrice >= t.hardSl) {
+        t.exit = +curPrice.toFixed(2);
+        t.pts = +(t.avgEntry - t.exit).toFixed(2);
+        t.pnl = Math.round(t.pts * t.lots * t.lotSize);
+        t.status = 'SL ✗';
+        lsState.openTrade = null;
+        lsSaveHistory();
+      } else {
+        t.pts = +(t.avgEntry - curPrice).toFixed(2);
+        t.pnl = Math.round(t.pts * t.lots * t.lotSize);
+      }
+    }
+
+    async function lsPollLive() {
+      if (state.activeTab !== 'liqsweep' || lsState.pollBusy) return;
+      lsState.pollBusy = true;
+      try {
+        if (window.location.protocol.startsWith('http')) {
+          const r = await fetch(`/api/option-depth?symbol=${encodeURIComponent(lsState.indexSymbol)}&strike=${lsState.strike}&opt_type=${lsState.optType}`);
+          if (r.ok) {
+            const d = await r.json();
+            if (d && d.ltp > 0) {
+              lsState.lastQuote = d;
+              lsState.source = 'DhanHQ v2 Live (Read-Only)';
+              lsState.dhanErr = '';
+              lsIngestPrice(+d.ltp, Math.max(1, (d.top_bid_quantity || 0) + (d.top_ask_quantity || 0)));
+            }
+          } else {
+            const ej = await r.json().catch(() => ({}));
+            lsState.dhanErr = ej.error || `HTTP ${r.status}`;
+            lsState.source = 'Fallback (Dhan Not Live)';
+          }
+          // Fetch OI walls quietly
+          const cr = await fetch(`/api/option-chain?symbol=${encodeURIComponent(lsState.indexSymbol)}`);
+          if (cr.ok) {
+            const cd = await cr.json();
+            const entries = Object.entries(cd.strikes || {}).map(([k, v]) => ({
+              strike: Number(k),
+              ceOi: (v.ce && v.ce.oi) || 0,
+              peOi: (v.pe && v.pe.oi) || 0
+            })).filter(x => Math.abs(x.strike - lsState.strike) <= (lsState.indexSymbol === 'SENSEX' ? 500 : 250));
+            entries.sort((a, b) => (b.ceOi + b.peOi) - (a.ceOi + a.peOi));
+            lsState.oiWalls = entries.slice(0, 5);
+          }
+        }
+      } catch (err) {
+        lsState.dhanErr = err && err.message ? err.message : 'Network error';
+        lsState.source = 'Fallback (Offline)';
+      }
+      lsState.pollBusy = false;
+      lsRenderUI();
+    }
+
+    function lsIngestPrice(ltp, vol) {
+      const tfMs = lsState.tfMin * 60000;
+      const bucketMs = Math.floor(Date.now() / tfMs) * tfMs;
+      let last = lsState.candles[lsState.candles.length - 1];
+      if (!last || last.startMs !== bucketMs) {
+        last = { startMs: bucketMs, open: ltp, high: ltp, low: ltp, close: ltp, vol: vol || 0 };
+        lsState.candles.push(last);
+        if (lsState.candles.length > 40) lsState.candles.shift();
+      } else {
+        last.high = Math.max(last.high, ltp);
+        last.low = Math.min(last.low, ltp);
+        last.close = ltp;
+        last.vol += (vol || 0);
+      }
+      lsAddVolNode(ltp, vol || 100);
+      lsUpdateOpenTrade(ltp);
+      lsCheckAndOpenSignal(ltp, false);
+    }
+
+    function lsTriggerTestSetup() {
+      const idxObj = getOrderFlowIndexObj(lsState.indexSymbol);
+      const base = resolveOptionBasePrice(idxObj, lsState.strike, lsState.optType);
+      const step = lsState.indexSymbol === 'SENSEX' ? 14 : 6;
+      const now = Date.now();
+      const tfMs = lsState.tfMin * 60000;
+      let p = Math.max(40, +base.ltp.toFixed(2));
+      lsState.candles = [];
+      lsState.volNodes = {};
+      lsState.openTrade = null;
+
+      // Seed 5 consecutive green candles + heavy retail volume node near ~38% retrace
+      const rallyLow = p;
+      for (let i = 6; i >= 1; i--) {
+        const o = +p.toFixed(2);
+        const c = +(o + step * (0.8 + Math.random() * 0.5)).toFixed(2);
+        const v = i === 3 ? 6800 : Math.round(900 + Math.random() * 900);
+        lsState.candles.push({ startMs: now - i * tfMs, open: o, high: +(c + 1.5).toFixed(2), low: +(o - 1).toFixed(2), close: c, vol: v });
+        lsAddVolNode(o, v * 0.6);
+        lsAddVolNode(c, v * 0.4);
+        p = c;
+      }
+      const rallyHigh = p;
+      const nodePrice = +(rallyHigh - (rallyHigh - rallyLow) * 0.36).toFixed(2);
+      lsAddVolNode(nodePrice, 9500);
+
+      // Rejection candle (red)
+      const rejClose = +(p - (lsState.indexSymbol === 'SENSEX' ? 6 : 2.8)).toFixed(2);
+      lsState.candles.push({ startMs: now, open: p, high: +(p + 2.5).toFixed(2), low: +(rejClose - 1.5).toFixed(2), close: rejClose, vol: 3400 });
+      lsAddVolNode(rejClose, 3400);
+
+      lsCheckAndOpenSignal(rejClose, true);
+      lsRenderUI();
+    }
+
+    function lsRenderUI() {
+      const badge = document.getElementById('lsSourceBadge');
+      if (!badge) return;
+      badge.textContent = lsState.dhanErr ? `Fallback: ${lsState.dhanErr.slice(0, 42)}` : lsState.source;
+      badge.className = lsState.dhanErr
+        ? 'rounded-full bg-[#ff453a]/15 border border-[#ff453a]/50 px-2.5 py-0.5 text-[10px] font-semibold text-[#ff8a80]'
+        : 'rounded-full bg-[#30d158]/15 border border-[#30d158]/40 px-2.5 py-0.5 text-[10px] font-semibold text-[#30d158]';
+
+      const last = lsState.candles[lsState.candles.length - 1];
+      const curLtp = lsState.lastQuote ? +lsState.lastQuote.ltp : (last ? last.close : 0);
+      document.getElementById('lsKpiLtp').textContent = curLtp ? `₹${curLtp.toFixed(2)}` : '--';
+      document.getElementById('lsKpiLot').textContent = `Lot size: ${lsLotSize()} qty`;
+      document.getElementById('lsKpiModeHint').textContent = lsState.mode === 'scale12' ? 'Test: 1+2 Lots Scale-In' : 'Fixed 1 Lot + SL';
+
+      const streak = lsGetGreenStreak();
+      document.getElementById('lsStreakPill').textContent = `Streak: ${streak.count} green`;
+
+      let pb = null;
+      if (streak.count >= 2 && streak.high > streak.low) {
+        pb = lsFindPullbackTarget(streak.low, streak.high);
+        document.getElementById('lsKpiTarget').textContent = `₹${pb.target.toFixed(2)}`;
+        document.getElementById('lsKpiTargetDist').textContent = `${pb.distPts.toFixed(1)} pts · ${pb.retracePct}% retrace`;
+      } else {
+        document.getElementById('lsKpiTarget').textContent = '--';
+        document.getElementById('lsKpiTargetDist').textContent = '25%–50% retrace node';
+      }
+
+      // Open trade box & banner
+      const openBox = document.getElementById('lsOpenTradeBox');
+      const statusBadge = document.getElementById('lsOpenStatusBadge');
+      const bannerDot = document.getElementById('lsSignalDot');
+      const headline = document.getElementById('lsSignalHeadline');
+      const sub = document.getElementById('lsSignalSub');
+      const pill = document.getElementById('lsActionPill');
+
+      if (lsState.openTrade) {
+        const t = lsState.openTrade;
+        statusBadge.textContent = t.addOnTriggered ? 'SCALED 3 LOTS' : 'OPEN (1 LOT)';
+        statusBadge.className = 'rounded-full bg-[#ff453a]/20 border border-[#ff453a]/50 px-2 py-0.5 text-[10px] font-semibold text-[#ff8a80]';
+        bannerDot.className = 'h-3 w-3 rounded-full bg-[#ff453a] animate-pulse shrink-0';
+        headline.textContent = `SELL SIGNAL (PAPER): ${t.contract} @ ₹${t.entry.toFixed(2)} → Target ₹${t.target.toFixed(2)} (${t.retracePct}% retrace)`;
+        sub.textContent = `Hard SL: ₹${t.hardSl.toFixed(2)} · Mode: ${t.mode} · Unrealized: ${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toLocaleString('en-IN')}`;
+        pill.textContent = 'SELL (PAPER)';
+        pill.className = 'rounded-full bg-[#ff453a]/20 border border-[#ff453a]/60 px-3 py-1 text-[11px] font-bold text-[#ff8a80] whitespace-nowrap';
+
+        openBox.innerHTML = `
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div><span class="text-zinc-500">Contract</span><div class="font-semibold text-white">${t.contract}</div></div>
+            <div><span class="text-zinc-500">Mode / Lots</span><div class="font-semibold text-[#ff9f0a]">${t.mode} (${t.lots}L)</div></div>
+            <div><span class="text-zinc-500">Entry / Avg</span><div class="font-semibold text-white">₹${t.avgEntry.toFixed(2)}</div></div>
+            <div><span class="text-zinc-500">Target (Liq Node)</span><div class="font-semibold text-[#64d2ff]">₹${t.target.toFixed(2)} (${t.targetPts} pts)</div></div>
+            <div><span class="text-zinc-500">Hard SL</span><div class="font-semibold text-[#ff453a]">₹${t.hardSl.toFixed(2)}</div></div>
+            <div><span class="text-zinc-500">Live Paper P&amp;L</span><div class="font-bold ${t.pnl >= 0 ? 'text-[#30d158]' : 'text-[#ff453a]'}">${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toLocaleString('en-IN')}</div></div>
+          </div>`;
+      } else {
+        statusBadge.textContent = 'IDLE';
+        statusBadge.className = 'rounded-full bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-[10px] font-semibold text-zinc-400';
+        bannerDot.className = 'h-3 w-3 rounded-full bg-zinc-500 shrink-0';
+        headline.textContent = `Monitoring ${lsState.indexSymbol} ${lsState.strike} ${lsState.optType} (${lsState.tfMin}m) for ${lsState.rallyCount} consecutive green candles...`;
+        sub.textContent = `Current green streak: ${streak.count}/${lsState.rallyCount} · Paper signals only (zero real orders placed).`;
+        pill.textContent = 'WAITING';
+        pill.className = 'rounded-full bg-zinc-900 border border-zinc-700 px-3 py-1 text-[11px] font-semibold text-zinc-300 whitespace-nowrap';
+        openBox.innerHTML = `No open paper trade. Waiting for a continuous rally + liquidity node + rejection confirmation (or click <strong class="text-white">Test Setup</strong> to simulate one).`;
+      }
+
+      // Render Volume-at-Price Heatmap
+      const hmEl = document.getElementById('lsHeatmapContainer');
+      const entries = Object.entries(lsState.volNodes).map(([k, v]) => [Number(k), v]).sort((a, b) => b[0] - a[0]);
+      const maxVol = Math.max(...entries.map(x => x[1]), 1);
+      hmEl.innerHTML = entries.slice(0, 18).map(([px, vol]) => {
+        const pct = Math.round((vol / maxVol) * 100);
+        const inZone = pb && px >= pb.zoneLow && px <= pb.zoneHigh;
+        const isTarget = pb && Math.abs(px - pb.target) <= (lsState.indexSymbol === 'SENSEX' ? 5 : 2);
+        return `
+          <div class="relative flex items-center justify-between rounded-lg px-2.5 py-1.5 overflow-hidden border ${isTarget ? 'border-[#ff9f0a]/80 bg-[#ff9f0a]/10' : (inZone ? 'border-[#0a84ff]/40 bg-[#0a84ff]/10' : 'border-zinc-800/70 bg-zinc-950/60')}">
+            <div class="absolute left-0 top-0 bottom-0 ${isTarget ? 'bg-[#ff9f0a]/25' : 'bg-[#64d2ff]/20'}" style="width:${pct}%"></div>
+            <span class="relative font-semibold ${isTarget ? 'text-[#ff9f0a]' : 'text-white'}">₹${px.toFixed(2)} ${isTarget ? '· TARGET NODE' : (inZone ? '· 25–50% ZONE' : '')}</span>
+            <span class="relative text-zinc-300">${vol.toLocaleString('en-IN')} vol</span>
+          </div>`;
+      }).join('') || '<div class="text-zinc-500 py-4 text-center">Collecting volume-at-price ticks...</div>';
+
+      // Render OI Walls
+      const oiEl = document.getElementById('lsOiWalls');
+      if (lsState.oiWalls.length) {
+        oiEl.innerHTML = lsState.oiWalls.map(w => `
+          <div class="flex items-center justify-between rounded-lg bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-1.5">
+            <span class="font-semibold text-white">${w.strike}</span>
+            <span class="text-[#ff6961]">CE OI: ${(w.ceOi / 1000).toFixed(0)}k</span>
+            <span class="text-[#30d158]">PE OI: ${(w.peOi / 1000).toFixed(0)}k</span>
+          </div>`).join('');
+      } else {
+        oiEl.innerHTML = '<div class="text-zinc-500 text-[11px]">Connect live DhanHQ token on Render to display live strike OI walls.</div>';
+      }
+
+      // Summary KPIs from history
+      const closed = lsState.history.filter(h => h.status !== 'OPEN');
+      const wins = closed.filter(h => h.pnl > 0).length;
+      const netPnl = lsState.history.reduce((s, h) => s + (h.pnl || 0), 0);
+      const worst = lsState.history.reduce((m, h) => Math.min(m, h.pnl || 0), 0);
+      document.getElementById('lsKpiTrades').textContent = lsState.history.length;
+      document.getElementById('lsKpiWinRate').textContent = closed.length ? `Win rate: ${Math.round((wins / closed.length) * 100)}% (${wins}/${closed.length})` : 'Win rate: --';
+      const pnlEl = document.getElementById('lsKpiPnl');
+      pnlEl.textContent = `${netPnl >= 0 ? '+' : ''}₹${netPnl.toLocaleString('en-IN')}`;
+      pnlEl.className = `mt-1 text-xl font-bold tabular-nums ${netPnl >= 0 ? 'text-[#30d158]' : 'text-[#ff453a]'}`;
+      document.getElementById('lsKpiWorst').textContent = `₹${worst.toLocaleString('en-IN')}`;
+
+      // Render History Table
+      const tbody = document.getElementById('lsHistoryBody');
+      tbody.innerHTML = lsState.history.slice(0, 50).map(h => {
+        const sc = h.status.includes('✓') ? 'text-[#30d158]' : (h.status === 'SL ✗' ? 'text-[#ff453a]' : 'text-[#64d2ff]');
+        return `
+          <tr>
+            <td class="py-2 pr-3 text-zinc-400">${h.time}</td>
+            <td class="py-2 pr-3 font-medium text-white">${h.contract}</td>
+            <td class="py-2 pr-3 text-zinc-300">${h.mode}</td>
+            <td class="py-2 pr-3">₹${Number(h.avgEntry).toFixed(2)}</td>
+            <td class="py-2 pr-3 text-zinc-400">${h.addOnPrice ? '₹' + Number(h.addOnPrice).toFixed(2) : '-'}</td>
+            <td class="py-2 pr-3 text-[#64d2ff]">₹${Number(h.target).toFixed(2)}</td>
+            <td class="py-2 pr-3 text-[#ff8a80]">₹${Number(h.hardSl).toFixed(2)}</td>
+            <td class="py-2 pr-3">${h.exit !== null ? '₹' + Number(h.exit).toFixed(2) : 'OPEN'}</td>
+            <td class="py-2 pr-3 ${h.pts >= 0 ? 'text-[#30d158]' : 'text-[#ff453a]'}">${h.pts >= 0 ? '+' : ''}${Number(h.pts).toFixed(1)}</td>
+            <td class="py-2 pr-3 font-semibold ${h.pnl >= 0 ? 'text-[#30d158]' : 'text-[#ff453a]'}">${h.pnl >= 0 ? '+' : ''}₹${Number(h.pnl).toLocaleString('en-IN')}</td>
+            <td class="py-2 font-semibold ${sc}">${h.status}</td>
+          </tr>`;
+      }).join('') || '<tr><td colspan="11" class="py-6 text-center text-zinc-500">No trades logged yet. Live signals and Test Setups are recorded here permanently.</td></tr>';
+    }
+
+    function renderLiqSweepTab() {
+      if (!lsState.strike) lsPopulateStrikes();
+      if (!lsState.candles.length) lsResetSeries(true);
+      lsRenderUI();
+      lsPollLive();
+      if (!lsState.timer) {
+        lsState.timer = setInterval(() => {
+          if (state.activeTab === 'liqsweep') lsPollLive();
+        }, 4000);
+      }
+    }
+
     // =========================================================
     // 6. INIT
     // =========================================================
@@ -4111,7 +4743,71 @@
       });
       document.getElementById('ofIndexSelect').addEventListener('change', (e) => {
         ofState.indexSymbol = e.target.value;
-        populateOfStrikes(getOrderFlowIndexObj(ofState.indexSymbol), null);
+        // Liquidity Sweep Lab Listeners
+      document.getElementById('lsIndexSelect').addEventListener('change', (e) => {
+        lsState.indexSymbol = e.target.value;
+        lsPopulateStrikes();
+        lsResetSeries(true);
+        renderLiqSweepTab();
+      });
+      document.getElementById('lsStrikeSelect').addEventListener('change', (e) => {
+        lsState.strike = Number(e.target.value);
+        lsResetSeries(true);
+        renderLiqSweepTab();
+      });
+      document.getElementById('lsTypeCE').addEventListener('click', () => {
+        lsState.optType = 'CE';
+        document.getElementById('lsTypeCE').className = 'rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition';
+        document.getElementById('lsTypePE').className = 'rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition';
+        lsPopulateStrikes(lsState.strike);
+        lsResetSeries(true);
+        renderLiqSweepTab();
+      });
+      document.getElementById('lsTypePE').addEventListener('click', () => {
+        lsState.optType = 'PE';
+        document.getElementById('lsTypePE').className = 'rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition';
+        document.getElementById('lsTypeCE').className = 'rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition';
+        lsPopulateStrikes(lsState.strike);
+        lsResetSeries(true);
+        renderLiqSweepTab();
+      });
+      document.getElementById('lsTfSelect').addEventListener('change', (e) => {
+        lsState.tfMin = parseInt(e.target.value, 10) || 1;
+        lsResetSeries(true);
+        renderLiqSweepTab();
+      });
+      document.getElementById('lsRallySelect').addEventListener('change', (e) => {
+        lsState.rallyCount = parseInt(e.target.value, 10) || 5;
+        lsRenderUI();
+      });
+      document.getElementById('lsRetraceSelect').addEventListener('change', (e) => {
+        lsState.retraceRange = e.target.value;
+        lsRenderUI();
+      });
+      document.getElementById('lsModeSelect').addEventListener('change', (e) => {
+        lsState.mode = e.target.value;
+        lsRenderUI();
+      });
+      document.getElementById('lsSimSignalBtn').addEventListener('click', lsTriggerTestSetup);
+      document.getElementById('lsClearHistoryBtn').addEventListener('click', () => {
+        if (!confirm('Clear saved Liquidity Sweep paper trade history?')) return;
+        lsState.history = [];
+        lsState.openTrade = null;
+        lsSaveHistory();
+        lsRenderUI();
+      });
+      document.getElementById('lsExportCsvBtn').addEventListener('click', () => {
+        const hdr = ['Time','Contract','Mode','EntryAvg','AddOn2L','Target','HardSL','Exit','Pts','PnL','Status'];
+        const rows = lsState.history.map(h => [h.time, h.contract, h.mode, h.avgEntry, h.addOnPrice || '', h.target, h.hardSl, h.exit ?? '', h.pts, h.pnl, h.status]);
+        const csv = [hdr, ...rows].map(r => r.map(x => `"${String(x).replace(/"/g,'""')}"`).join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'indiapulse_liquidity_sweep_history.csv';
+        a.click();
+      });
+
+      populateOfStrikes(getOrderFlowIndexObj(ofState.indexSymbol), null);
         resetAndSeedOrderFlow();
         renderOrderFlowTab();
       });
