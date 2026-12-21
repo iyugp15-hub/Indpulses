@@ -4211,6 +4211,8 @@
       source: 'Checking feed...',
       dhanErr: '',
       timer: null,
+      chainMap: null,
+      lastChainSpot: 0,
       pollBusy: false
     };
 
@@ -4227,23 +4229,53 @@
       return LS_LOT_SIZES[lsState.indexSymbol] || 75;
     }
 
-    function lsPopulateStrikes(preferredStrike = null) {
+    function lsPopulateStrikes(preferredStrike = null, liveStrikes = null) {
       const idxObj = getOrderFlowIndexObj(lsState.indexSymbol);
       const step = idxObj.step || (lsState.indexSymbol === 'SENSEX' || lsState.indexSymbol === 'BANKNIFTY' ? 100 : 50);
-      const atm = Math.round(idxObj.price / step) * step;
+      const spot = (lsState.lastChainSpot && lsState.lastChainSpot > 0) ? lsState.lastChainSpot : idxObj.price;
+      const atm = Math.round(spot / step) * step;
       const sel = document.getElementById('lsStrikeSelect');
       if (!sel) return;
-      sel.innerHTML = '';
-      for (let i = -10; i <= 10; i++) {
-        const st = atm + i * step;
-        const opt = document.createElement('option');
-        opt.value = st;
-        opt.textContent = `${st} ${lsState.optType}${i === 0 ? ' (ATM)' : ''}`;
-        sel.appendChild(opt);
+
+      let strikes = [];
+      if (Array.isArray(liveStrikes) && liveStrikes.length > 0) {
+        strikes = [...new Set(liveStrikes.map(Number).filter(n => !isNaN(n) && n > 0))].sort((a, b) => a - b);
+      } else {
+        for (let i = -25; i <= 25; i++) strikes.push(atm + i * step);
       }
-      const chosen = preferredStrike && [...sel.options].some(o => Number(o.value) === Number(preferredStrike)) ? preferredStrike : atm;
+
+      const prev = preferredStrike !== null ? Number(preferredStrike) : Number(lsState.strike || atm);
+      sel.innerHTML = strikes.map(st => {
+        const isAtm = st === atm;
+        const chainRow = lsState.chainMap ? lsState.chainMap[st] : null;
+        const leg = chainRow ? (lsState.optType === 'CE' ? chainRow.ce : chainRow.pe) : null;
+        const ltpTxt = leg && leg.last_price > 0 ? ` · ₹${Number(leg.last_price).toFixed(1)}` : '';
+        return `<option value="${st}">${st} ${lsState.optType}${isAtm ? ' (ATM)' : ''}${ltpTxt}</option>`;
+      }).join('');
+
+      const chosen = strikes.includes(prev) ? prev : strikes.reduce((best, s) => Math.abs(s - atm) < Math.abs(best - atm) ? s : best, strikes[0]);
       sel.value = chosen;
       lsState.strike = Number(chosen);
+    }
+
+    function lsSelectContract(strike, optType) {
+      lsState.strike = Number(strike);
+      lsState.optType = optType === 'PE' ? 'PE' : 'CE';
+      const ceBtn = document.getElementById('lsTypeCE');
+      const peBtn = document.getElementById('lsTypePE');
+      if (ceBtn && peBtn) {
+        if (lsState.optType === 'CE') {
+          ceBtn.className = 'rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition';
+          peBtn.className = 'rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition';
+        } else {
+          peBtn.className = 'rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition';
+          ceBtn.className = 'rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition';
+        }
+      }
+      const liveKeys = lsState.chainMap ? Object.keys(lsState.chainMap) : null;
+      lsPopulateStrikes(lsState.strike, liveKeys);
+      lsResetSeries(true);
+      renderLiqSweepTab();
     }
 
     function lsAddVolNode(price, vol) {
@@ -4672,17 +4704,28 @@
             lsState.dhanErr = ej.error || `HTTP ${r.status}`;
             lsState.source = 'Fallback (Dhan Not Live)';
           }
-          // Fetch OI walls quietly
+          // Fetch full LIVE option chain so user can pick ANY strike!
           const cr = await fetch(`/api/option-chain?symbol=${encodeURIComponent(lsState.indexSymbol)}`);
           if (cr.ok) {
             const cd = await cr.json();
-            const entries = Object.entries(cd.strikes || {}).map(([k, v]) => ({
-              strike: Number(k),
-              ceOi: (v.ce && v.ce.oi) || 0,
-              peOi: (v.pe && v.pe.oi) || 0
-            })).filter(x => Math.abs(x.strike - lsState.strike) <= (lsState.indexSymbol === 'SENSEX' ? 500 : 250));
+            const rawStrikes = cd.strikes || {};
+            const map = {};
+            Object.entries(rawStrikes).forEach(([k, v]) => { map[Number(k)] = v; });
+            lsState.chainMap = map;
+            if (cd.spot > 0) lsState.lastChainSpot = Number(cd.spot);
+            const allKeys = Object.keys(map).map(Number).sort((a, b) => a - b);
+            if (allKeys.length > 0) {
+              lsPopulateStrikes(lsState.strike, allKeys);
+            }
+            const entries = allKeys.map(st => ({
+              strike: st,
+              ceOi: (map[st].ce && map[st].ce.oi) || 0,
+              peOi: (map[st].pe && map[st].pe.oi) || 0,
+              ceLtp: (map[st].ce && map[st].ce.last_price) || 0,
+              peLtp: (map[st].pe && map[st].pe.last_price) || 0
+            })).filter(x => Math.abs(x.strike - lsState.strike) <= (lsState.indexSymbol === 'SENSEX' ? 1000 : 500));
             entries.sort((a, b) => (b.ceOi + b.peOi) - (a.ceOi + a.peOi));
-            lsState.oiWalls = entries.slice(0, 5);
+            lsState.oiWalls = entries.slice(0, 8);
           }
         }
       } catch (err) {
@@ -4852,10 +4895,16 @@
       const oiEl = document.getElementById('lsOiWalls');
       if (lsState.oiWalls.length) {
         oiEl.innerHTML = lsState.oiWalls.map(w => `
-          <div class="flex items-center justify-between rounded-lg bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-1.5">
-            <span class="font-semibold text-white">${w.strike}</span>
-            <span class="text-[#ff6961]">CE OI: ${(w.ceOi / 1000).toFixed(0)}k</span>
-            <span class="text-[#30d158]">PE OI: ${(w.peOi / 1000).toFixed(0)}k</span>
+          <div class="flex items-center justify-between gap-1.5 rounded-lg bg-zinc-950/70 border ${w.strike === lsState.strike ? 'border-[#0a84ff]/70' : 'border-zinc-800/80'} px-2 py-1.5">
+            <button type="button" onclick="lsSelectContract(${w.strike}, 'CE')" class="flex-1 text-left rounded px-1.5 py-0.5 hover:bg-[#ff453a]/15 transition">
+              <span class="text-[#ff6961] font-semibold">CE ₹${Number(w.ceLtp || 0).toFixed(0)}</span>
+              <span class="text-[10px] text-zinc-400 ml-1">${(w.ceOi / 1000).toFixed(0)}k</span>
+            </button>
+            <span class="font-bold text-white px-1">${w.strike}</span>
+            <button type="button" onclick="lsSelectContract(${w.strike}, 'PE')" class="flex-1 text-right rounded px-1.5 py-0.5 hover:bg-[#30d158]/15 transition">
+              <span class="text-[10px] text-zinc-400 mr-1">${(w.peOi / 1000).toFixed(0)}k</span>
+              <span class="text-[#30d158] font-semibold">PE ₹${Number(w.peLtp || 0).toFixed(0)}</span>
+            </button>
           </div>`).join('');
       } else {
         oiEl.innerHTML = '<div class="text-zinc-500 text-[11px]">Connect live DhanHQ token on Render to display live strike OI walls.</div>';
@@ -4902,7 +4951,7 @@
       if (!lsState.timer) {
         lsState.timer = setInterval(() => {
           if (state.activeTab === 'liqsweep') lsPollLive();
-        }, 4000);
+        }, 3000);
       }
     }
 
@@ -5017,6 +5066,8 @@
         // Liquidity Sweep Lab Listeners
       document.getElementById('lsIndexSelect').addEventListener('change', (e) => {
         lsState.indexSymbol = e.target.value;
+        lsState.chainMap = null;
+        lsState.lastChainSpot = 0;
         lsPopulateStrikes();
         lsResetSeries(true);
         renderLiqSweepTab();
