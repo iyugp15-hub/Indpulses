@@ -4737,11 +4737,9 @@
             Object.entries(rawStrikes).forEach(([k, v]) => { map[Number(k)] = v; });
             lsState.chainMap = map;
             if (cd.spot > 0) lsState.lastChainSpot = Number(cd.spot);
-            if (myReqId === lsState.reqId) {
-              const allKeys = Object.keys(map).map(Number).sort((a, b) => a - b);
-              if (allKeys.length > 0) {
-                lsPopulateStrikes(lsState.strike, allKeys);
-              }
+            const allKeys = Object.keys(map).map(Number).sort((a, b) => a - b);
+            if (myReqId === lsState.reqId && allKeys.length > 0) {
+              lsPopulateStrikes(lsState.strike, allKeys);
             }
             const entries = allKeys.map(st => ({
               strike: st,
