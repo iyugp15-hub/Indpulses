@@ -538,7 +538,7 @@ _DHAN_EXP_CACHE: Dict[str, List[str]] = {}
 _DHAN_OC_CACHE: Dict[str, Dict] = {}
 _DHAN_OC_TS: Dict[str, float] = {}
 _DHAN_LAST_ERROR: str = ""
-_DHAN_CACHE_TTL_SECONDS: float = 3.2  # DhanHQ /optionchain allows 1 req / 3s
+_DHAN_CACHE_TTL_SECONDS: float = 1.5  # Faster polling with 429 stale-cache fallback
 
 ALLOWED_READ_ONLY_DHAN = {
     "/marketfeed/ltp",
@@ -616,6 +616,9 @@ def _dhan_fetch_chain(symbol: str, expiry: str = "") -> Dict:
         {"UnderlyingScrip": meta["dhan_id"], "UnderlyingSeg": meta["seg"], "Expiry": exp},
     )
     if "_error" in raw or not raw.get("data"):
+        # Serve recent cached chain on transient 429 rate-limit instead of dropping to 0
+        if ck in _DHAN_OC_CACHE and (now - _DHAN_OC_TS.get(ck, 0)) < 12.0:
+            return _DHAN_OC_CACHE[ck]
         return {"_error": raw.get("_error", "Empty option chain response")}
 
     out = {

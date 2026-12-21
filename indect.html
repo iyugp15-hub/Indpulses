@@ -4602,12 +4602,18 @@
         return;
       }
 
-      // Compute swing high/low for 0.70 Fibonacci overlay
-      const swingHigh = Math.max(...cs.map(c => c.high));
-      const swingLow = Math.min(...cs.map(c => c.low));
+      // Directional 0.70 Fibonacci:
+      // Upside move (low happened BEFORE high) -> measure Bottom(0) to Top(1) -> pullback 0.70 from Top down
+      // Downside move (high happened BEFORE low) -> measure Top(0) to Bottom(1) -> pullback 0.70 from Bottom up
+      let swingHigh = -Infinity, swingLow = Infinity, highIdx = 0, lowIdx = 0;
+      cs.forEach((c, idx) => {
+        if (c.high >= swingHigh) { swingHigh = c.high; highIdx = idx; }
+        if (c.low <= swingLow) { swingLow = c.low; lowIdx = idx; }
+      });
       const swingMove = Math.max(0.5, swingHigh - swingLow);
-      const fib050 = +(swingHigh - swingMove * 0.50).toFixed(2);
-      const fib070 = +(swingHigh - swingMove * 0.70).toFixed(2);
+      const isUpMove = lowIdx <= highIdx;
+      const fib050 = +(isUpMove ? (swingHigh - swingMove * 0.50) : (swingLow + swingMove * 0.50)).toFixed(2);
+      const fib070 = +(isUpMove ? (swingHigh - swingMove * 0.70) : (swingLow + swingMove * 0.70)).toFixed(2);
 
       let minP = swingLow;
       let maxP = swingHigh;
@@ -4668,9 +4674,10 @@
         ctx.restore();
       };
 
-      // Draw 0.50 & 0.70 Fibonacci levels
-      drawLevel(fib050, `FIB 0.50 ₹${fib050.toFixed(1)}`, 'rgba(100, 210, 255, 0.65)', true);
-      drawLevel(fib070, `FIB 0.70 ₹${fib070.toFixed(1)}`, 'rgba(191, 90, 242, 0.90)', true);
+      // Draw directional 0.50 & 0.70 Fibonacci levels
+      const fibDir = isUpMove ? 'UP' : 'DOWN';
+      drawLevel(fib050, `FIB 0.50 (${fibDir}) ₹${fib050.toFixed(1)}`, 'rgba(100, 210, 255, 0.70)', true);
+      drawLevel(fib070, `FIB 0.70 (${fibDir}) ₹${fib070.toFixed(1)}`, 'rgba(191, 90, 242, 0.95)', true);
 
       // Right-align candles against price axis (just like Dhan / TradingView)
       const startX = W - pad.right - cs.length * slotW - 4;
@@ -4869,8 +4876,10 @@
             lsState.dhanErr = ej.error || (Array.isArray(ej.detail) ? ej.detail.map(d => d.msg).join(', ') : (ej.detail || `HTTP ${r.status}`));
             lsState.source = 'Fallback (Dhan Not Live)';
           }
-          // Fetch full LIVE option chain so user can pick ANY strike!
-          const cr = await fetch(`/api/option-chain?symbol=${encodeURIComponent(lsState.indexSymbol)}`);
+          // Fetch full LIVE option chain every 4th tick (or when chainMap is empty) so 1.5s depth stays super fast!
+          lsState.pollCount = (lsState.pollCount || 0) + 1;
+          const needChain = !lsState.chainMap || (lsState.pollCount % 4 === 1);
+          const cr = needChain ? await fetch(`/api/option-chain?symbol=${encodeURIComponent(lsState.indexSymbol)}`) : { ok: false, skipped: true };
           if (cr.ok) {
             const cd = await cr.json();
             const rawStrikes = cd.strikes || {};
@@ -5119,7 +5128,7 @@
       if (!lsState.timer) {
         lsState.timer = setInterval(() => {
           if (state.activeTab === 'liqsweep') lsPollLive();
-        }, 3000);
+        }, 1500);
       }
     }
 
@@ -5233,22 +5242,48 @@
       const targets = filterIdx === 'ALL' ? AI_INDICES : [filterIdx];
       const allRows = [];
       let scanned = 0;
+      let lastErr = '';
 
       for (const sym of targets) {
         try {
           const r = await fetch(`/api/option-chain?symbol=${encodeURIComponent(sym)}`);
-          if (!r.ok) continue;
+          if (!r.ok) {
+            const ej = await r.json().catch(() => ({}));
+            lastErr = ej.error || `HTTP ${r.status}`;
+            continue;
+          }
           const cd = await r.json();
           const spot = Number(cd.spot) || 0;
-          const step = (sym === 'SENSEX' || sym === 'BANKNIFTY') ? 100 : (sym === 'MIDCPNIFTY' ? 25 : 50);
-          const atm = Math.round(spot / step) * step;
-          const strikes = cd.strikes || {};
-          const atmRow = strikes[String(atm)] || {};
+          const rawStrikes = cd.strikes || {};
+          const normMap = {};
+          Object.entries(rawStrikes).forEach(([k, v]) => {
+            const nk = Math.round(Number(k));
+            if (Number.isFinite(nk) && nk > 0) normMap[nk] = v;
+          });
+          const keys = Object.keys(normMap).map(Number).sort((a, b) => a - b);
+          if (!keys.length) {
+            lastErr = `No strikes returned for ${sym}`;
+            continue;
+          }
+          // Find the closest REAL strike index to spot (works even if step differs!)
+          let atmIdx = 0;
+          if (spot > 0) {
+            let bestDist = Infinity;
+            keys.forEach((k, idx) => {
+              const d = Math.abs(k - spot);
+              if (d < bestDist) { bestDist = d; atmIdx = idx; }
+            });
+          } else {
+            atmIdx = Math.floor(keys.length / 2);
+          }
+          const atmRow = normMap[keys[atmIdx]] || {};
           const atmIv = ((atmRow.ce && Number(atmRow.ce.implied_volatility)) || (atmRow.pe && Number(atmRow.pe.implied_volatility)) || 14);
 
-          for (let i = -3; i <= 3; i++) {
-            const st = atm + i * step;
-            const pair = strikes[String(st)];
+          const startI = Math.max(0, atmIdx - 3);
+          const endI = Math.min(keys.length - 1, atmIdx + 3);
+          for (let idx = startI; idx <= endI; idx++) {
+            const st = keys[idx];
+            const pair = normMap[st];
             if (!pair) continue;
             if (pair.ce) {
               scanned++;
@@ -5261,7 +5296,9 @@
               if (row) allRows.push(row);
             }
           }
-        } catch (_) {}
+        } catch (err) {
+          lastErr = (err && err.message) ? err.message : 'Network error';
+        }
       }
 
       allRows.sort((a, b) => b.score - a.score);
@@ -5271,7 +5308,7 @@
       const qualified = allRows.filter(x => x.score >= minConf);
       document.getElementById('aiKpiScanned').textContent = scanned;
       document.getElementById('aiKpiSignals').textContent = qualified.length;
-      if (statusEl) statusEl.textContent = scanned > 0 ? 'Live DhanHQ Feed' : 'Connect Dhan token';
+      if (statusEl) statusEl.textContent = scanned > 0 ? 'Live DhanHQ Feed' : (lastErr ? lastErr.slice(0, 42) : 'No live strikes');
       document.getElementById('aiLastScanTime').textContent = `Last scan: ${new Date().toLocaleTimeString('en-IN', { hour12: false })} IST`;
 
       const best = qualified[0] || allRows[0];
