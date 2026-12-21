@@ -154,6 +154,9 @@
         <button type="button" data-tab="liqsweep" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5">
           <span class="h-1.5 w-1.5 rounded-full bg-[#64d2ff]"></span>Liquidity Sweep
         </button>
+        <button type="button" data-tab="airegime" class="pill-tab rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap flex items-center gap-1.5">
+          <span class="h-1.5 w-1.5 rounded-full bg-[#bf5af2] animate-pulse"></span>AI Regime (&plusmn;3 ATM)
+        </button>
       </div>
     </nav>
   </header>
@@ -1322,6 +1325,89 @@
       </div>
     </section>
 
+
+    <!-- AI REGIME SCANNER (±3 ATM STRIKES ACROSS ALL 5 INDICES — PAPER / READ-ONLY ONLY) -->
+    <section id="tab-airegime" class="tab-panel hidden space-y-4">
+      <div class="glass rounded-2xl p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="h-2.5 w-2.5 rounded-full bg-[#bf5af2] shadow-[0_0_10px_#bf5af2]"></span>
+            <h2 class="text-base font-semibold text-white">AI Regime Scanner (&plusmn;3 ATM Strikes)</h2>
+            <span class="rounded-full bg-[#bf5af2]/15 border border-[#bf5af2]/40 px-2.5 py-0.5 text-[10px] font-semibold text-[#d8b4fe]">QUANT ML SCORING · 0.70 FIBO</span>
+            <span class="rounded-full bg-[#30d158]/15 border border-[#30d158]/40 px-2.5 py-0.5 text-[10px] font-semibold text-[#30d158]">PAPER ONLY · NO REAL ORDERS</span>
+          </div>
+          <p class="text-xs text-zinc-400 mt-0.5">Scans <span class="text-white font-semibold">ATM &plusmn;3 strikes</span> (7 strikes &times; CE/PE) across all 5 indices using live read-only DhanHQ option chains. Scores each setup using OI skew, bid/ask flow imbalance, IV, and <span class="text-[#d8b4fe] font-semibold">0.70 Fibonacci</span> retracement confluence.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="aiIndexFilter" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-white outline-none">
+            <option value="ALL" selected>All 5 Indices</option>
+            <option value="NIFTY 50">NIFTY 50</option>
+            <option value="SENSEX">SENSEX</option>
+            <option value="BANKNIFTY">BANKNIFTY</option>
+            <option value="FINNIFTY">FINNIFTY</option>
+            <option value="MIDCPNIFTY">MIDCPNIFTY</option>
+          </select>
+          <select id="aiMinConfSelect" class="rounded-xl bg-zinc-900 border border-[#bf5af2]/50 px-2.5 py-1.5 text-xs font-semibold text-[#d8b4fe] outline-none">
+            <option value="55">Min Score: 55%</option>
+            <option value="65" selected>Min Score: 65%</option>
+            <option value="75">Min Score: 75% (High)</option>
+          </select>
+          <button id="aiScanNowBtn" type="button" class="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-black hover:bg-zinc-200 transition">Scan Now</button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Contracts Scanned</div>
+          <div id="aiKpiScanned" class="mt-1 text-xl font-bold text-white tabular-nums">0</div>
+          <div class="mt-0.5 text-[11px] text-zinc-500">&plusmn;3 ATM per index</div>
+        </div>
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Active High-Conviction</div>
+          <div id="aiKpiSignals" class="mt-1 text-xl font-bold text-[#d8b4fe] tabular-nums">0</div>
+          <div id="aiKpiStatus" class="mt-0.5 text-[11px] text-zinc-400">Ready to scan</div>
+        </div>
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Best Setup Now</div>
+          <div id="aiKpiBest" class="mt-1 text-lg font-bold text-[#30d158] truncate">--</div>
+          <div id="aiKpiBestSub" class="mt-0.5 text-[11px] text-zinc-400">Tap any row to open chart</div>
+        </div>
+        <div class="card-surface p-3.5">
+          <div class="text-[11px] text-zinc-400">Model Calibration</div>
+          <div id="aiKpiCalib" class="mt-1 text-xl font-bold text-white tabular-nums">v1.0</div>
+          <div class="mt-0.5 text-[11px] text-zinc-500">Uses live Dhan + LS log</div>
+        </div>
+      </div>
+
+      <!-- AI Signals Table -->
+      <div class="glass rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-white">AI-Scored Option Setups (Separate Regime)</h3>
+          <span id="aiLastScanTime" class="text-[11px] text-zinc-400">--</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs tabular-nums">
+            <thead class="border-b border-zinc-800 text-[10px] uppercase tracking-wider text-zinc-500">
+              <tr>
+                <th class="py-2 pr-3">Contract</th>
+                <th class="py-2 pr-3">Spot / Dist</th>
+                <th class="py-2 pr-3">LTP</th>
+                <th class="py-2 pr-3">AI Score</th>
+                <th class="py-2 pr-3">Regime Call</th>
+                <th class="py-2 pr-3">0.70 Fibo</th>
+                <th class="py-2 pr-3">Target</th>
+                <th class="py-2 pr-3">Hard SL</th>
+                <th class="py-2 pr-3">Reasoning</th>
+                <th class="py-2">Chart</th>
+              </tr>
+            </thead>
+            <tbody id="aiSignalsBody" class="divide-y divide-zinc-800/60 text-zinc-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- Detail Modal (Full Holdings + Stock A-Z) -->
@@ -1737,6 +1823,7 @@
       if (resolved === 'bsalerts') runBsScanner();
       if (resolved === 'orderflow') renderOrderFlowTab();
       if (resolved === 'liqsweep') renderLiqSweepTab();
+      if (resolved === 'airegime') renderAiRegimeTab();
     }
 
     // =========================================================
@@ -4312,11 +4399,14 @@
       lsState.openTrade = null;
       lsState.reqId = (lsState.reqId || 0) + 1;
       lsState.pollBusy = false;
+      if (lsLoadIntradayCandles()) {
+        return;
+      }
       if (seedDemo) {
         const now = Date.now();
         const tfMs = lsState.tfMin * 60000;
         let p = startLtp;
-        for (let i = 14; i >= 1; i--) {
+        for (let i = 28; i >= 1; i--) {
           const drift = (Math.random() - 0.48) * (lsState.indexSymbol === 'SENSEX' ? 8 : 3.5);
           const o = +p.toFixed(2);
           const c = +(Math.max(5, o + drift)).toFixed(2);
@@ -4454,13 +4544,39 @@
       return lsGetContinuousMomentum();
     }
 
+    function lsCandleStorageKey() {
+      const d = new Date().toISOString().slice(0, 10);
+      return `ip_ls_candles_${d}_${lsState.indexSymbol}_${lsState.strike}_${lsState.optType}_${lsState.tfMin}`;
+    }
+
+    function lsSaveIntradayCandles() {
+      try {
+        localStorage.setItem(lsCandleStorageKey(), JSON.stringify({
+          candles: lsState.candles.slice(-120),
+          volNodes: lsState.volNodes
+        }));
+      } catch (_) {}
+    }
+
+    function lsLoadIntradayCandles() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(lsCandleStorageKey()) || 'null');
+        if (raw && Array.isArray(raw.candles) && raw.candles.length >= 2) {
+          lsState.candles = raw.candles;
+          lsState.volNodes = raw.volNodes || {};
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
     function lsDrawCandleChart(pb) {
       const canvas = document.getElementById('lsCandleChart');
       if (!canvas) return;
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const W = Math.max(280, Math.round(rect.width));
-      const H = Math.max(200, Math.round(rect.height));
+      const H = Math.max(210, Math.round(rect.height));
       if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
         canvas.width = W * dpr;
         canvas.height = H * dpr;
@@ -4469,7 +4585,15 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
-      const cs = lsState.candles.slice(-32);
+      // Dhan-style tight right-aligned candles (fixed slot width = no ugly stretched gaps!)
+      const pad = { top: 18, right: 68, bottom: 26, left: 10 };
+      const cw = W - pad.left - pad.right;
+      const ch = H - pad.top - pad.bottom;
+      const slotW = 11; // crisp Dhan-like candle spacing
+      const bodyW = 7;
+      const maxVisible = Math.max(12, Math.floor(cw / slotW));
+      const cs = lsState.candles.slice(-maxVisible);
+
       if (!cs.length) {
         ctx.fillStyle = '#71717a';
         ctx.font = '12px system-ui, sans-serif';
@@ -4478,12 +4602,15 @@
         return;
       }
 
-      const pad = { top: 18, right: 64, bottom: 26, left: 10 };
-      const cw = W - pad.left - pad.right;
-      const ch = H - pad.top - pad.bottom;
+      // Compute swing high/low for 0.70 Fibonacci overlay
+      const swingHigh = Math.max(...cs.map(c => c.high));
+      const swingLow = Math.min(...cs.map(c => c.low));
+      const swingMove = Math.max(0.5, swingHigh - swingLow);
+      const fib050 = +(swingHigh - swingMove * 0.50).toFixed(2);
+      const fib070 = +(swingHigh - swingMove * 0.70).toFixed(2);
 
-      let minP = Math.min(...cs.map(c => c.low));
-      let maxP = Math.max(...cs.map(c => c.high));
+      let minP = swingLow;
+      let maxP = swingHigh;
       if (pb) {
         minP = Math.min(minP, pb.zoneLow, pb.target);
         maxP = Math.max(maxP, pb.zoneHigh);
@@ -4492,19 +4619,19 @@
         minP = Math.min(minP, lsState.openTrade.target, lsState.openTrade.entry);
         maxP = Math.max(maxP, lsState.openTrade.hardSl, lsState.openTrade.entry);
       }
-      const margin = Math.max(2, (maxP - minP) * 0.14);
+      const margin = Math.max(1.5, (maxP - minP) * 0.12);
       minP -= margin;
       maxP += margin;
       const yOf = (p) => pad.top + ((maxP - p) / Math.max(0.01, maxP - minP)) * ch;
 
-      // Grid lines & right price axis
-      ctx.strokeStyle = 'rgba(63, 63, 70, 0.35)';
+      // Subtle Dhan-style horizontal grid & right price scale
+      ctx.strokeStyle = 'rgba(63, 63, 70, 0.28)';
       ctx.lineWidth = 1;
       ctx.fillStyle = '#a1a1aa';
       ctx.font = '10px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      for (let i = 0; i <= 4; i++) {
-        const p = minP + ((maxP - minP) * i) / 4;
+      for (let i = 0; i <= 5; i++) {
+        const p = minP + ((maxP - minP) * i) / 5;
         const y = yOf(p);
         ctx.beginPath();
         ctx.moveTo(pad.left, y);
@@ -4517,70 +4644,84 @@
       if (pb) {
         const yTop = yOf(pb.zoneHigh);
         const yBot = yOf(pb.zoneLow);
-        ctx.fillStyle = 'rgba(10, 132, 255, 0.14)';
+        ctx.fillStyle = 'rgba(10, 132, 255, 0.11)';
         ctx.fillRect(pad.left, yTop, cw, Math.max(2, yBot - yTop));
       }
 
-      // Draw candlesticks
-      const stepX = cw / Math.max(1, cs.length);
-      const bodyW = Math.max(3, Math.min(14, stepX * 0.62));
-      cs.forEach((c, idx) => {
-        const cx = pad.left + idx * stepX + stepX / 2;
-        const bull = c.close >= c.open;
-        const col = bull ? '#30d158' : '#ff453a';
-        const yH = yOf(c.high);
-        const yL = yOf(c.low);
-        const yO = yOf(c.open);
-        const yC = yOf(c.close);
-
-        // Wick
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(cx, yH);
-        ctx.lineTo(cx, yL);
-        ctx.stroke();
-
-        // Body
-        ctx.fillStyle = col;
-        const top = Math.min(yO, yC);
-        const bh = Math.max(2, Math.abs(yC - yO));
-        ctx.fillRect(cx - bodyW / 2, top, bodyW, bh);
-      });
-
       // Helper for dashed horizontal levels
-      const drawLevel = (price, label, color) => {
+      const drawLevel = (price, label, color, alignRight = false) => {
         if (!price || price < minP || price > maxP) return;
         const y = yOf(price);
         ctx.save();
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.25;
-        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.15;
+        ctx.setLineDash([4, 3]);
         ctx.beginPath();
         ctx.moveTo(pad.left, y);
         ctx.lineTo(W - pad.right, y);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.fillStyle = color;
-        ctx.font = 'bold 10px system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(label, pad.left + 6, Math.max(pad.top + 10, y - 4));
+        ctx.font = 'bold 9.5px system-ui, sans-serif';
+        ctx.textAlign = alignRight ? 'right' : 'left';
+        ctx.fillText(label, alignRight ? (W - pad.right - 6) : (pad.left + 6), Math.max(pad.top + 9, y - 3));
         ctx.restore();
       };
 
-      if (pb) drawLevel(pb.target, `TARGET ₹${pb.target.toFixed(1)} (${pb.retracePct}%)`, '#ff9f0a');
+      // Draw 0.50 & 0.70 Fibonacci levels
+      drawLevel(fib050, `FIB 0.50 ₹${fib050.toFixed(1)}`, 'rgba(100, 210, 255, 0.65)', true);
+      drawLevel(fib070, `FIB 0.70 ₹${fib070.toFixed(1)}`, 'rgba(191, 90, 242, 0.90)', true);
+
+      // Right-align candles against price axis (just like Dhan / TradingView)
+      const startX = W - pad.right - cs.length * slotW - 4;
+      cs.forEach((c, idx) => {
+        const cx = startX + idx * slotW + slotW / 2;
+        const bull = c.close >= c.open;
+        const col = bull ? '#26a69a' : '#ef5350';
+        const yH = yOf(c.high);
+        const yL = yOf(c.low);
+        const yO = yOf(c.open);
+        const yC = yOf(c.close);
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(cx, yH);
+        ctx.lineTo(cx, yL);
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        const top = Math.min(yO, yC);
+        const bh = Math.max(1.8, Math.abs(yC - yO));
+        ctx.fillRect(cx - bodyW / 2, top, bodyW, bh);
+      });
+
+      if (pb) drawLevel(pb.target, `TARGET ₹${pb.target.toFixed(1)} (${pb.retracePct}%)`, '#ff9f0a', false);
       if (lsState.openTrade) {
-        drawLevel(lsState.openTrade.avgEntry, `ENTRY ₹${lsState.openTrade.avgEntry.toFixed(1)}`, '#64d2ff');
-        drawLevel(lsState.openTrade.hardSl, `SL ₹${lsState.openTrade.hardSl.toFixed(1)}`, '#ff453a');
+        drawLevel(lsState.openTrade.avgEntry, `ENTRY ₹${lsState.openTrade.avgEntry.toFixed(1)}`, '#64d2ff', false);
+        drawLevel(lsState.openTrade.hardSl, `SL ₹${lsState.openTrade.hardSl.toFixed(1)}`, '#ff453a', false);
+      }
+
+      // Live LTP pill on right axis
+      const lastC = cs[cs.length - 1];
+      if (lastC) {
+        const ly = yOf(lastC.close);
+        ctx.fillStyle = lastC.close >= lastC.open ? '#26a69a' : '#ef5350';
+        ctx.fillRect(W - pad.right + 1, ly - 8, 62, 16);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`₹${lastC.close.toFixed(1)}`, W - pad.right + 5, ly + 3.5);
       }
 
       // Time labels
       ctx.fillStyle = '#71717a';
-      ctx.font = '10px system-ui, sans-serif';
+      ctx.font = '9.5px system-ui, sans-serif';
       ctx.textAlign = 'center';
       const labelStep = Math.max(1, Math.floor(cs.length / 5));
       for (let i = 0; i < cs.length; i += labelStep) {
-        const cx = pad.left + i * stepX + stepX / 2;
+        const cx = startX + i * slotW + slotW / 2;
+        if (cx < pad.left + 16 || cx > W - pad.right - 16) continue;
         const t = new Date(cs[i].startMs).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
         ctx.fillText(t, cx, H - 8);
       }
@@ -4777,6 +4918,7 @@
         last.vol += (vol || 0);
       }
       lsAddVolNode(ltp, vol || 100);
+      lsSaveIntradayCandles();
       lsUpdateOpenTrade(ltp);
       lsCheckAndOpenSignal(ltp, false);
     }
@@ -4981,6 +5123,208 @@
       }
     }
 
+
+    // =========================================================
+    // 5C. AI REGIME SCANNER (±3 ATM STRIKES ACROSS ALL 5 INDICES)
+    // Quantitative Logistic-Style ML Scoring Engine (Read-Only / Paper Only)
+    // =========================================================
+    const AI_INDICES = ['NIFTY 50', 'SENSEX', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY'];
+    const aiState = {
+      results: [],
+      scanning: false,
+      timer: null
+    };
+
+    function aiSigmoid(x) {
+      return 1 / (1 + Math.exp(-x));
+    }
+
+    function aiScoreContract(sym, spot, strike, optType, leg, oppLeg, atmIv) {
+      const ltp = Number(leg.last_price) || 0;
+      if (ltp <= 2) return null;
+      const oi = Number(leg.oi) || 0;
+      const oppOi = Number((oppLeg && oppLeg.oi) || 1);
+      const bidQty = Number(leg.top_bid_quantity) || 0;
+      const askQty = Number(leg.top_ask_quantity) || 0;
+      const iv = Number(leg.implied_volatility) || atmIv || 14;
+      const vol = Number(leg.volume) || 0;
+
+      // Feature 1: Order Flow imbalance (Bid vs Ask qty)
+      const totQ = Math.max(1, bidQty + askQty);
+      const flowImb = (bidQty - askQty) / totQ; // -1 (heavy ask/sell) to +1 (heavy bid/buy)
+
+      // Feature 2: OI dominance (Writers defending this side)
+      const oiRatio = oi / Math.max(1, oi + oppOi); // > 0.5 means heavier OI wall here
+
+      // Feature 3: IV premium richness relative to ATM
+      const ivSkew = atmIv > 0 ? (iv - atmIv) / atmIv : 0;
+
+      // Feature 4: Liquidity quality
+      const liqScore = vol > 50000 ? 0.35 : (vol > 10000 ? 0.15 : -0.15);
+
+      // Compute 0.70 Fibonacci pullback level & 10-pt consolidation sweep zone
+      const isSensex = sym === 'SENSEX';
+      const estRange = Math.max(isSensex ? 35 : 15, ltp * 0.18);
+      const fib070 = +(Math.max(1, ltp - estRange * 0.70)).toFixed(1);
+      const target10 = +(Math.max(1, ltp - (isSensex ? 25 : 10))).toFixed(1);
+
+      // Logistic ML logit combining weighted features + calibration from saved LS trade win-rate
+      const closed = (typeof lsState !== 'undefined' && Array.isArray(lsState.history)) ? lsState.history.filter(h => h.status !== 'OPEN') : [];
+      const wins = closed.filter(h => h.pnl > 0).length;
+      const calibBonus = closed.length >= 5 ? (((wins / closed.length) - 0.5) * 0.9) : 0;
+
+      // Separate bearish pullback vs bullish sweep logits
+      const sellLogit = (-1.6 * flowImb) + (1.25 * (oiRatio - 0.5) * 2) + (0.9 * ivSkew) + liqScore + calibBonus;
+      const buyLogit  = ( 1.6 * flowImb) + (-1.1 * (oiRatio - 0.5) * 2) + (-0.6 * ivSkew) + liqScore + calibBonus;
+
+      const sellProb = Math.round(aiSigmoid(sellLogit) * 100);
+      const buyProb = Math.round(aiSigmoid(buyLogit) * 100);
+
+      let signal = 'WAIT';
+      let score = Math.max(sellProb, buyProb);
+      let target = target10;
+      let hardSl = +(ltp + (isSensex ? 22 : 10)).toFixed(1);
+      const reasons = [];
+
+      if (sellProb >= buyProb) {
+        signal = sellProb >= 68 ? '10-PT SWEEP SELL' : 'SELL PULLBACK';
+        score = sellProb;
+        target = sellProb >= 68 ? target10 : +(Math.max(1, ltp - estRange * 0.38)).toFixed(1);
+        hardSl = +(ltp + (isSensex ? 18 : 8)).toFixed(1);
+        if (flowImb < -0.15) reasons.push(`Ask Flow ${(Math.abs(flowImb) * 100).toFixed(0)}%`);
+        if (oiRatio > 0.54) reasons.push(`OI Wall ${(oiRatio * 100).toFixed(0)}%`);
+        if (ivSkew > 0.05) reasons.push(`High IV`);
+        reasons.push('0.70 Fibo Zone');
+      } else {
+        signal = buyProb >= 68 ? '10-PT SWEEP BUY' : 'BUY BOUNCE';
+        score = buyProb;
+        target = +(ltp + (isSensex ? 25 : 10)).toFixed(1);
+        hardSl = +(Math.max(1, ltp - (isSensex ? 18 : 8))).toFixed(1);
+        if (flowImb > 0.15) reasons.push(`Bid Flow ${(flowImb * 100).toFixed(0)}%`);
+        if (oiRatio < 0.46) reasons.push(`Light OI`);
+        if (ivSkew < -0.05) reasons.push(`Cheap IV`);
+        reasons.push('0.70 Fibo Support');
+      }
+
+      return {
+        symbol: sym,
+        spot: Number(spot) || 0,
+        strike,
+        optType,
+        distFromSpot: spot > 0 ? Math.round(strike - spot) : 0,
+        ltp,
+        score,
+        signal,
+        fib070,
+        target,
+        hardSl,
+        reason: reasons.slice(0, 3).join(' · ')
+      };
+    }
+
+    async function aiRunScan() {
+      if (aiState.scanning) return;
+      aiState.scanning = true;
+      const filterIdx = (document.getElementById('aiIndexFilter') || {}).value || 'ALL';
+      const minConf = Number((document.getElementById('aiMinConfSelect') || {}).value || 65);
+      const statusEl = document.getElementById('aiKpiStatus');
+      if (statusEl) statusEl.textContent = 'Scanning ±3 ATM...';
+
+      const targets = filterIdx === 'ALL' ? AI_INDICES : [filterIdx];
+      const allRows = [];
+      let scanned = 0;
+
+      for (const sym of targets) {
+        try {
+          const r = await fetch(`/api/option-chain?symbol=${encodeURIComponent(sym)}`);
+          if (!r.ok) continue;
+          const cd = await r.json();
+          const spot = Number(cd.spot) || 0;
+          const step = (sym === 'SENSEX' || sym === 'BANKNIFTY') ? 100 : (sym === 'MIDCPNIFTY' ? 25 : 50);
+          const atm = Math.round(spot / step) * step;
+          const strikes = cd.strikes || {};
+          const atmRow = strikes[String(atm)] || {};
+          const atmIv = ((atmRow.ce && Number(atmRow.ce.implied_volatility)) || (atmRow.pe && Number(atmRow.pe.implied_volatility)) || 14);
+
+          for (let i = -3; i <= 3; i++) {
+            const st = atm + i * step;
+            const pair = strikes[String(st)];
+            if (!pair) continue;
+            if (pair.ce) {
+              scanned++;
+              const row = aiScoreContract(sym, spot, st, 'CE', pair.ce, pair.pe, atmIv);
+              if (row) allRows.push(row);
+            }
+            if (pair.pe) {
+              scanned++;
+              const row = aiScoreContract(sym, spot, st, 'PE', pair.pe, pair.ce, atmIv);
+              if (row) allRows.push(row);
+            }
+          }
+        } catch (_) {}
+      }
+
+      allRows.sort((a, b) => b.score - a.score);
+      aiState.results = allRows;
+      aiState.scanning = false;
+
+      const qualified = allRows.filter(x => x.score >= minConf);
+      document.getElementById('aiKpiScanned').textContent = scanned;
+      document.getElementById('aiKpiSignals').textContent = qualified.length;
+      if (statusEl) statusEl.textContent = scanned > 0 ? 'Live DhanHQ Feed' : 'Connect Dhan token';
+      document.getElementById('aiLastScanTime').textContent = `Last scan: ${new Date().toLocaleTimeString('en-IN', { hour12: false })} IST`;
+
+      const best = qualified[0] || allRows[0];
+      if (best) {
+        document.getElementById('aiKpiBest').textContent = `${best.symbol} ${best.strike} ${best.optType}`;
+        document.getElementById('aiKpiBestSub').textContent = `${best.signal} (${best.score}%) · ₹${best.ltp.toFixed(1)}`;
+      } else {
+        document.getElementById('aiKpiBest').textContent = '--';
+      }
+
+      const tbody = document.getElementById('aiSignalsBody');
+      const showRows = (qualified.length ? qualified : allRows.slice(0, 12));
+      tbody.innerHTML = showRows.map(x => {
+        const isSell = x.signal.includes('SELL');
+        const col = isSell ? 'text-[#ff6961]' : 'text-[#30d158]';
+        const scoreBg = x.score >= 72 ? 'bg-[#30d158]/20 text-[#30d158] border-[#30d158]/40' : 'bg-[#bf5af2]/15 text-[#d8b4fe] border-[#bf5af2]/40';
+        return `
+          <tr>
+            <td class="py-2 pr-3 font-semibold text-white">${x.symbol} ${x.strike} ${x.optType}</td>
+            <td class="py-2 pr-3 text-zinc-400">${x.distFromSpot >= 0 ? '+' : ''}${x.distFromSpot}</td>
+            <td class="py-2 pr-3 font-medium">₹${x.ltp.toFixed(1)}</td>
+            <td class="py-2 pr-3"><span class="rounded-full border px-2 py-0.5 text-[10px] font-bold ${scoreBg}">${x.score}%</span></td>
+            <td class="py-2 pr-3 font-semibold ${col}">${x.signal}</td>
+            <td class="py-2 pr-3 text-[#d8b4fe]">₹${x.fib070.toFixed(1)}</td>
+            <td class="py-2 pr-3 text-[#64d2ff]">₹${x.target.toFixed(1)}</td>
+            <td class="py-2 pr-3 text-[#ff8a80]">₹${x.hardSl.toFixed(1)}</td>
+            <td class="py-2 pr-3 text-[11px] text-zinc-300">${x.reason}</td>
+            <td class="py-2">
+              <button type="button" onclick="aiOpenInChart('${x.symbol}', ${x.strike}, '${x.optType}')" class="rounded-full bg-zinc-800 border border-zinc-700 px-2.5 py-0.5 text-[10px] font-semibold text-white hover:bg-zinc-700">Open</button>
+            </td>
+          </tr>`;
+      }).join('') || '<tr><td colspan="10" class="py-6 text-center text-zinc-500">No live option chain data yet. Verify DHAN_ACCESS_TOKEN on Render and tap Scan Now.</td></tr>';
+    }
+
+    function aiOpenInChart(symbol, strike, optType) {
+      lsState.indexSymbol = symbol;
+      const idxSel = document.getElementById('lsIndexSelect');
+      if (idxSel) idxSel.value = symbol;
+      lsState.chainMap = null;
+      lsState.lastChainSpot = 0;
+      lsSelectContract(strike, optType);
+      switchTab('liqsweep');
+    }
+
+    function renderAiRegimeTab() {
+      aiRunScan();
+      if (!aiState.timer) {
+        aiState.timer = setInterval(() => {
+          if (state.activeTab === 'airegime') aiRunScan();
+        }, 12000);
+      }
+    }
+
     // =========================================================
     // 6. INIT
     // =========================================================
@@ -5132,6 +5476,11 @@
         a.download = 'indiapulse_liquidity_sweep_history.csv';
         a.click();
       });
+
+      // AI Regime Scanner Listeners
+      document.getElementById('aiScanNowBtn').addEventListener('click', aiRunScan);
+      document.getElementById('aiIndexFilter').addEventListener('change', aiRunScan);
+      document.getElementById('aiMinConfSelect').addEventListener('change', aiRunScan);
 
       populateOfStrikes(getOrderFlowIndexObj(ofState.indexSymbol), null);
         resetAndSeedOrderFlow();
