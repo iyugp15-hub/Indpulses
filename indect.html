@@ -1172,8 +1172,8 @@
           </select>
           <select id="lsStrikeSelect" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-white tabular-nums focus:border-[#0a84ff] outline-none"></select>
           <div class="inline-flex rounded-xl bg-zinc-950 border border-zinc-800 p-0.5">
-            <button type="button" id="lsTypeCE" class="rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition">CE</button>
-            <button type="button" id="lsTypePE" class="rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition">PE</button>
+            <button type="button" id="lsTypeCE" onclick="lsSelectContract(lsState.strike, 'CE')" class="rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition">CE</button>
+            <button type="button" id="lsTypePE" onclick="lsSelectContract(lsState.strike, 'PE')" class="rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition">PE</button>
           </div>
           <select id="lsTfSelect" class="rounded-xl bg-zinc-900 border border-[#0a84ff]/50 px-2.5 py-1.5 text-xs font-semibold text-[#64d2ff] focus:border-[#0a84ff] outline-none">
             <option value="1" selected>TF: 1m</option>
@@ -4229,37 +4229,49 @@
       return LS_LOT_SIZES[lsState.indexSymbol] || 75;
     }
 
+    const LS_DEFAULT_SPOTS = {
+      'NIFTY 50': 25920,
+      'SENSEX': 84600,
+      'BANKNIFTY': 64550,
+      'FINNIFTY': 28920,
+      'MIDCPNIFTY': 14540
+    };
+
     function lsPopulateStrikes(preferredStrike = null, liveStrikes = null) {
-      const idxObj = getOrderFlowIndexObj(lsState.indexSymbol);
-      const step = idxObj.step || (lsState.indexSymbol === 'SENSEX' || lsState.indexSymbol === 'BANKNIFTY' ? 100 : 50);
-      const spot = (lsState.lastChainSpot && lsState.lastChainSpot > 0) ? lsState.lastChainSpot : idxObj.price;
+      const idxObj = getOrderFlowIndexObj(lsState.indexSymbol) || {};
+      const step = Number(idxObj.step) || (lsState.indexSymbol === 'SENSEX' || lsState.indexSymbol === 'BANKNIFTY' ? 100 : (lsState.indexSymbol === 'MIDCPNIFTY' ? 25 : 50));
+      const rawSpot = (lsState.lastChainSpot && lsState.lastChainSpot > 0) ? Number(lsState.lastChainSpot) : Number(idxObj.price);
+      const spot = (Number.isFinite(rawSpot) && rawSpot > 0) ? rawSpot : (LS_DEFAULT_SPOTS[lsState.indexSymbol] || 25920);
       const atm = Math.round(spot / step) * step;
       const sel = document.getElementById('lsStrikeSelect');
       if (!sel) return;
 
       let strikes = [];
       if (Array.isArray(liveStrikes) && liveStrikes.length > 0) {
-        strikes = [...new Set(liveStrikes.map(n => Math.round(Number(n))).filter(n => !isNaN(n) && n > 0))].sort((a, b) => a - b);
-      } else {
+        strikes = [...new Set(liveStrikes.map(n => Math.round(Number(n))).filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
+      }
+      if (!strikes.length) {
         for (let i = -25; i <= 25; i++) strikes.push(atm + i * step);
       }
 
-      const prev = preferredStrike !== null ? Number(preferredStrike) : Number(lsState.strike || atm);
+      const prevCandidate = preferredStrike !== null ? Number(preferredStrike) : Number(lsState.strike);
+      const prev = (Number.isFinite(prevCandidate) && prevCandidate > 0) ? prevCandidate : atm;
       sel.innerHTML = strikes.map(st => {
         const isAtm = st === atm;
         const chainRow = lsState.chainMap ? lsState.chainMap[st] : null;
         const leg = chainRow ? (lsState.optType === 'CE' ? chainRow.ce : chainRow.pe) : null;
-        const ltpTxt = leg && leg.last_price > 0 ? ` · ₹${Number(leg.last_price).toFixed(1)}` : '';
+        const ltpTxt = leg && Number(leg.last_price) > 0 ? ` · ₹${Number(leg.last_price).toFixed(1)}` : '';
         return `<option value="${st}">${st} ${lsState.optType}${isAtm ? ' (ATM)' : ''}${ltpTxt}</option>`;
       }).join('');
 
       const chosen = strikes.includes(prev) ? prev : strikes.reduce((best, s) => Math.abs(s - atm) < Math.abs(best - atm) ? s : best, strikes[0]);
-      sel.value = chosen;
-      lsState.strike = Number(chosen);
+      sel.value = String(chosen);
+      lsState.strike = Number(chosen) || atm;
     }
 
     function lsSelectContract(strike, optType) {
-      lsState.strike = Number(strike);
+      const sNum = Number(strike);
+      lsState.strike = (Number.isFinite(sNum) && sNum > 0) ? Math.round(sNum) : null;
       lsState.optType = optType === 'PE' ? 'PE' : 'CE';
       const ceBtn = document.getElementById('lsTypeCE');
       const peBtn = document.getElementById('lsTypePE');
@@ -4690,7 +4702,7 @@
       lsState.pollBusy = true;
       try {
         if (window.location.protocol.startsWith('http')) {
-          const _lsStrikeInt = Math.round(Number(lsState.strike) || 0); if (_lsStrikeInt <= 0) { lsState.pollBusy = false; return; } const r = await fetch(`/api/option-depth?symbol=${encodeURIComponent(lsState.indexSymbol)}&strike=${_lsStrikeInt}&opt_type=${encodeURIComponent(lsState.optType)}`);
+          if (!Number.isFinite(Number(lsState.strike)) || Number(lsState.strike) <= 0) lsPopulateStrikes(); const _lsStrikeInt = Math.round(Number(lsState.strike) || 0); const r = _lsStrikeInt > 0 ? await fetch(`/api/option-depth?symbol=${encodeURIComponent(lsState.indexSymbol)}&strike=${_lsStrikeInt}&opt_type=${encodeURIComponent(lsState.optType)}`) : { ok: false, status: 0, json: async () => ({ error: 'Select strike' }) };
           if (r.ok) {
             const d = await r.json();
             if (d && d.ltp > 0) {
@@ -5077,22 +5089,7 @@
         lsResetSeries(true);
         renderLiqSweepTab();
       });
-      document.getElementById('lsTypeCE').addEventListener('click', () => {
-        lsState.optType = 'CE';
-        document.getElementById('lsTypeCE').className = 'rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition';
-        document.getElementById('lsTypePE').className = 'rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition';
-        lsPopulateStrikes(lsState.strike);
-        lsResetSeries(true);
-        renderLiqSweepTab();
-      });
-      document.getElementById('lsTypePE').addEventListener('click', () => {
-        lsState.optType = 'PE';
-        document.getElementById('lsTypePE').className = 'rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition';
-        document.getElementById('lsTypeCE').className = 'rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition';
-        lsPopulateStrikes(lsState.strike);
-        lsResetSeries(true);
-        renderLiqSweepTab();
-      });
+      // CE/PE buttons handled directly via onclick='lsSelectContract(...)'
       document.getElementById('lsTfSelect').addEventListener('change', (e) => {
         lsState.tfMin = parseInt(e.target.value, 10) || 1;
         lsResetSeries(true);
