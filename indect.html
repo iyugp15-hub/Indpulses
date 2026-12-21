@@ -1170,7 +1170,7 @@
             <option value="FINNIFTY">FINNIFTY</option>
             <option value="MIDCPNIFTY">MIDCPNIFTY</option>
           </select>
-          <select id="lsStrikeSelect" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-white tabular-nums focus:border-[#0a84ff] outline-none"></select>
+          <select id="lsStrikeSelect" onchange="lsSelectContract(this.value, lsState.optType)" class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-1.5 text-xs font-medium text-white tabular-nums focus:border-[#0a84ff] outline-none"></select>
           <div class="inline-flex rounded-xl bg-zinc-950 border border-zinc-800 p-0.5">
             <button type="button" id="lsTypeCE" onclick="lsSelectContract(lsState.strike, 'CE')" class="rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition">CE</button>
             <button type="button" id="lsTypePE" onclick="lsSelectContract(lsState.strike, 'PE')" class="rounded-lg px-3 py-1 text-xs font-medium text-zinc-400 hover:text-white transition">PE</button>
@@ -4213,6 +4213,7 @@
       timer: null,
       chainMap: null,
       lastChainSpot: 0,
+      reqId: 0,
       pollBusy: false
     };
 
@@ -4287,7 +4288,8 @@
       const liveKeys = lsState.chainMap ? Object.keys(lsState.chainMap) : null;
       lsPopulateStrikes(lsState.strike, liveKeys);
       lsResetSeries(true);
-      renderLiqSweepTab();
+      lsRenderUI();
+      lsPollLive();
     }
 
     function lsAddVolNode(price, vol) {
@@ -4299,11 +4301,17 @@
 
     function lsResetSeries(seedDemo = true) {
       const idxObj = getOrderFlowIndexObj(lsState.indexSymbol);
+      const chainRow = lsState.chainMap ? lsState.chainMap[Number(lsState.strike)] : null;
+      const chainLeg = chainRow ? (lsState.optType === 'CE' ? chainRow.ce : chainRow.pe) : null;
       const base = resolveOptionBasePrice(idxObj, lsState.strike, lsState.optType);
-      const startLtp = Math.max(25, +base.ltp.toFixed(2));
+      const realStart = chainLeg && Number(chainLeg.last_price) > 0 ? Number(chainLeg.last_price) : 0;
+      const startLtp = Math.max(1, +(realStart > 0 ? realStart : base.ltp).toFixed(2));
+      lsState.lastQuote = realStart > 0 ? { ltp: realStart, symbol: lsState.indexSymbol, strike: lsState.strike, opt_type: lsState.optType } : null;
       lsState.candles = [];
       lsState.volNodes = {};
       lsState.openTrade = null;
+      lsState.reqId = (lsState.reqId || 0) + 1;
+      lsState.pollBusy = false;
       if (seedDemo) {
         const now = Date.now();
         const tfMs = lsState.tfMin * 60000;
@@ -4698,14 +4706,18 @@
     }
 
     async function lsPollLive() {
-      if (state.activeTab !== 'liqsweep' || lsState.pollBusy) return;
+      if (state.activeTab !== 'liqsweep') return;
+      const myReqId = (lsState.reqId || 0) + 1;
+      lsState.reqId = myReqId;
       lsState.pollBusy = true;
+      const targetSym = lsState.indexSymbol;
+      const targetOpt = lsState.optType;
       try {
         if (window.location.protocol.startsWith('http')) {
           if (!Number.isFinite(Number(lsState.strike)) || Number(lsState.strike) <= 0) lsPopulateStrikes(); const _lsStrikeInt = Math.round(Number(lsState.strike) || 0); const r = _lsStrikeInt > 0 ? await fetch(`/api/option-depth?symbol=${encodeURIComponent(lsState.indexSymbol)}&strike=${_lsStrikeInt}&opt_type=${encodeURIComponent(lsState.optType)}`) : { ok: false, status: 0, json: async () => ({ error: 'Select strike' }) };
           if (r.ok) {
             const d = await r.json();
-            if (d && d.ltp > 0) {
+            if (myReqId === lsState.reqId && d && d.ltp > 0 && Number(d.strike) === Number(lsState.strike) && d.opt_type === lsState.optType) {
               lsState.lastQuote = d;
               lsState.source = 'DhanHQ v2 Live (Read-Only)';
               lsState.dhanErr = '';
@@ -4725,9 +4737,11 @@
             Object.entries(rawStrikes).forEach(([k, v]) => { map[Number(k)] = v; });
             lsState.chainMap = map;
             if (cd.spot > 0) lsState.lastChainSpot = Number(cd.spot);
-            const allKeys = Object.keys(map).map(Number).sort((a, b) => a - b);
-            if (allKeys.length > 0) {
-              lsPopulateStrikes(lsState.strike, allKeys);
+            if (myReqId === lsState.reqId) {
+              const allKeys = Object.keys(map).map(Number).sort((a, b) => a - b);
+              if (allKeys.length > 0) {
+                lsPopulateStrikes(lsState.strike, allKeys);
+              }
             }
             const entries = allKeys.map(st => ({
               strike: st,
@@ -4744,8 +4758,10 @@
         lsState.dhanErr = err && err.message ? err.message : 'Network error';
         lsState.source = 'Fallback (Offline)';
       }
-      lsState.pollBusy = false;
-      lsRenderUI();
+      if (myReqId === lsState.reqId) {
+        lsState.pollBusy = false;
+        lsRenderUI();
+      }
     }
 
     function lsIngestPrice(ltp, vol) {
@@ -5084,11 +5100,7 @@
         lsResetSeries(true);
         renderLiqSweepTab();
       });
-      document.getElementById('lsStrikeSelect').addEventListener('change', (e) => {
-        lsState.strike = Number(e.target.value);
-        lsResetSeries(true);
-        renderLiqSweepTab();
-      });
+      // lsStrikeSelect handled directly via onchange='lsSelectContract(this.value, lsState.optType)'
       // CE/PE buttons handled directly via onclick='lsSelectContract(...)'
       document.getElementById('lsTfSelect').addEventListener('change', (e) => {
         lsState.tfMin = parseInt(e.target.value, 10) || 1;
