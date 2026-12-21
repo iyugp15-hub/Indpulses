@@ -4270,6 +4270,52 @@
 
 
     // =========================================================
+
+    // Parses server.py /api/option-chain format ("25900_CE": {ltp, iv, oi, ...}) AND nested format cleanly
+    function parseOptionChainStrikes(rawStrikes) {
+      const map = {};
+      Object.entries(rawStrikes || {}).forEach(([k, v]) => {
+        if (!v || typeof v !== 'object') return;
+        const m = String(k).match(/^([0-9]+(?:\.[0-9]+)?)_(CE|PE)$/i);
+        if (m) {
+          const st = Math.round(Number(m[1]));
+          const leg = m[2].toLowerCase();
+          if (!Number.isFinite(st) || st <= 0) return;
+          if (!map[st]) map[st] = {};
+          map[st][leg] = {
+            last_price: Number(v.ltp ?? v.last_price ?? 0),
+            implied_volatility: Number(v.iv ?? v.implied_volatility ?? 0),
+            oi: Number(v.oi ?? 0),
+            volume: Number(v.volume ?? 0),
+            top_bid_price: Number(v.top_bid_price ?? 0),
+            top_bid_quantity: Number(v.top_bid_quantity ?? 0),
+            top_ask_price: Number(v.top_ask_price ?? 0),
+            top_ask_quantity: Number(v.top_ask_quantity ?? 0)
+          };
+        } else {
+          const st = Math.round(Number(k));
+          if (!Number.isFinite(st) || st <= 0) return;
+          if (!map[st]) map[st] = {};
+          ['ce', 'pe'].forEach(leg => {
+            if (v[leg]) {
+              const x = v[leg];
+              map[st][leg] = {
+                last_price: Number(x.ltp ?? x.last_price ?? 0),
+                implied_volatility: Number(x.iv ?? x.implied_volatility ?? 0),
+                oi: Number(x.oi ?? 0),
+                volume: Number(x.volume ?? 0),
+                top_bid_price: Number(x.top_bid_price ?? 0),
+                top_bid_quantity: Number(x.top_bid_quantity ?? 0),
+                top_ask_price: Number(x.top_ask_price ?? 0),
+                top_ask_quantity: Number(x.top_ask_quantity ?? 0)
+              };
+            }
+          });
+        }
+      });
+      return map;
+    }
+
     // 5B. LIQUIDITY SWEEP PULLBACK LAB (PAPER ONLY — ZERO ORDERS)
     // =========================================================
     const LS_LOT_SIZES = {
@@ -4611,9 +4657,12 @@
         if (c.low <= swingLow) { swingLow = c.low; lowIdx = idx; }
       });
       const swingMove = Math.max(0.5, swingHigh - swingLow);
+      // Standard TradingView / Dhan Fibonacci:
+      // UP move (Bottom -> Top): 0.70 sits 70% up from bottom (30% pullback from top)
+      // DOWN move (Top -> Bottom): 0.70 sits 70% down from top (30% bounce from bottom)
       const isUpMove = lowIdx <= highIdx;
-      const fib050 = +(isUpMove ? (swingHigh - swingMove * 0.50) : (swingLow + swingMove * 0.50)).toFixed(2);
-      const fib070 = +(isUpMove ? (swingHigh - swingMove * 0.70) : (swingLow + swingMove * 0.70)).toFixed(2);
+      const fib050 = +(isUpMove ? (swingLow + swingMove * 0.50) : (swingHigh - swingMove * 0.50)).toFixed(2);
+      const fib070 = +(isUpMove ? (swingLow + swingMove * 0.70) : (swingHigh - swingMove * 0.70)).toFixed(2);
 
       let minP = swingLow;
       let maxP = swingHigh;
@@ -4882,9 +4931,7 @@
           const cr = needChain ? await fetch(`/api/option-chain?symbol=${encodeURIComponent(lsState.indexSymbol)}`) : { ok: false, skipped: true };
           if (cr.ok) {
             const cd = await cr.json();
-            const rawStrikes = cd.strikes || {};
-            const map = {};
-            Object.entries(rawStrikes).forEach(([k, v]) => { map[Number(k)] = v; });
+            const map = parseOptionChainStrikes(cd.strikes || {});
             lsState.chainMap = map;
             if (cd.spot > 0) lsState.lastChainSpot = Number(cd.spot);
             const allKeys = Object.keys(map).map(Number).sort((a, b) => a - b);
@@ -5254,12 +5301,7 @@
           }
           const cd = await r.json();
           const spot = Number(cd.spot) || 0;
-          const rawStrikes = cd.strikes || {};
-          const normMap = {};
-          Object.entries(rawStrikes).forEach(([k, v]) => {
-            const nk = Math.round(Number(k));
-            if (Number.isFinite(nk) && nk > 0) normMap[nk] = v;
-          });
+          const normMap = parseOptionChainStrikes(cd.strikes || {});
           const keys = Object.keys(normMap).map(Number).sort((a, b) => a - b);
           if (!keys.length) {
             lastErr = `No strikes returned for ${sym}`;
@@ -5360,6 +5402,106 @@
           if (state.activeTab === 'airegime') aiRunScan();
         }, 12000);
       }
+    }
+
+
+    // =========================================================
+    // 5D. IN-PAGE AI DIAGNOSTIC & STRATEGY ASSISTANT
+    // =========================================================
+    function toggleIpAiChat() {
+      const el = document.getElementById('ipAiDrawer');
+      if (el) el.classList.toggle('hidden');
+    }
+
+    function appendIpAiMsg(text, isUser = false) {
+      const box = document.getElementById('ipAiMessages');
+      if (!box) return;
+      const div = document.createElement('div');
+      div.className = isUser
+        ? 'ml-8 rounded-xl bg-[#0a84ff]/20 border border-[#0a84ff]/40 p-2 text-white'
+        : 'mr-4 rounded-xl bg-zinc-900 border border-zinc-800 p-2.5 text-zinc-200 whitespace-pre-line';
+      div.textContent = text;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function sendIpAiQuick(q) {
+      const inp = document.getElementById('ipAiInput');
+      if (inp) inp.value = q;
+      handleIpAiQuery(q);
+    }
+
+    function submitIpAiChat(e) {
+      e.preventDefault();
+      const inp = document.getElementById('ipAiInput');
+      if (!inp) return;
+      const q = inp.value.trim();
+      if (!q) return;
+      inp.value = '';
+      handleIpAiQuery(q);
+    }
+
+    async function handleIpAiQuery(q) {
+      appendIpAiMsg(q, true);
+      const ql = q.toLowerCase();
+
+      if (ql.includes('dhan') || ql.includes('error') || ql.includes('status') || ql.includes('401') || ql.includes('422') || ql.includes('0') || ql.includes('not working')) {
+        try {
+          const r = await fetch('/api/dhan/health?test=1');
+          const d = await r.json();
+          if (d.live_probe_ok) {
+            appendIpAiMsg(`DhanHQ v2 is LIVE & READ-ONLY ✅\n• Trading endpoints: 0 (safe)\n• Sample expiry: ${d.sample_expiry || 'N/A'}\n• Cache TTL: ${d.cache_ttl_seconds}s\n• Active tab error: ${lsState.dhanErr || 'None'}\n• AI Regime scanned: ${aiState.results.length} contracts.`);
+          } else {
+            appendIpAiMsg(`DhanHQ probe failed ❌\n• Error: ${d.live_probe_error || d.last_error || 'Missing/expired token'}\n• Fix: Generate a fresh 24h DHAN_ACCESS_TOKEN on web.dhan.co and paste it into Render → Environment.`);
+          }
+        } catch (err) {
+          appendIpAiMsg(`Could not reach /api/dhan/health (${err && err.message ? err.message : 'network error'}). Check if Render is awake or redeploying.`);
+        }
+        return;
+      }
+
+      if (ql.includes('fibo') || ql.includes('target') || ql.includes('sl') || ql.includes('chart')) {
+        const cs = (lsState.candles || []).slice(-32);
+        if (cs.length < 2) {
+          appendIpAiMsg('Not enough candle data yet on this strike. Wait a few seconds or tap "Test Setup" in Liquidity Sweep.');
+          return;
+        }
+        let hi = -Infinity, lo = Infinity, hIdx = 0, lIdx = 0;
+        cs.forEach((c, i) => {
+          if (c.high >= hi) { hi = c.high; hIdx = i; }
+          if (c.low <= lo) { lo = c.low; lIdx = i; }
+        });
+        const mv = Math.max(0.5, hi - lo);
+        const up = lIdx <= hIdx;
+        const f50 = (up ? (lo + mv * 0.50) : (hi - mv * 0.50)).toFixed(1);
+        const f70 = (up ? (lo + mv * 0.70) : (hi - mv * 0.70)).toFixed(1);
+        const ot = lsState.openTrade;
+        appendIpAiMsg(`${lsState.indexSymbol} ${lsState.strike} ${lsState.optType} (${lsState.tfMin}m)\n• Direction: ${up ? 'UP move (Bottom→Top)' : 'DOWN move (Top→Bottom)'}\n• Swing Low: ₹${lo.toFixed(1)} | High: ₹${hi.toFixed(1)}\n• FIB 0.50: ₹${f50} | FIB 0.70: ₹${f70}\n• Open Trade: ${ot ? `${ot.mode} @ ₹${ot.avgEntry} → Target ₹${ot.target} / SL ₹${ot.hardSl}` : 'None (waiting)'}`);
+        return;
+      }
+
+      if (ql.includes('best') || ql.includes('setup') || ql.includes('regime') || ql.includes('signal') || ql.includes('ai')) {
+        const top = (aiState.results || []).slice(0, 3);
+        if (!top.length) {
+          appendIpAiMsg('AI Regime has no scanned rows yet. Open the "AI Regime (±3 ATM)" tab and tap "Scan Now".');
+          return;
+        }
+        const lines = top.map((x, i) => `${i + 1}. ${x.symbol} ${x.strike} ${x.optType} — ${x.signal} (${x.score}%)\n   LTP ₹${x.ltp.toFixed(1)} | Target ₹${x.target.toFixed(1)} | SL ₹${x.hardSl.toFixed(1)}\n   ${x.reason}`);
+        appendIpAiMsg(`Top AI Regime Setups (Paper Only):\n${lines.join('\n')}`);
+        return;
+      }
+
+      if (ql.includes('history') || ql.includes('trade') || ql.includes('log') || ql.includes('pnl') || ql.includes('profit')) {
+        const h = lsState.history || [];
+        const closed = h.filter(x => x.status !== 'OPEN');
+        const wins = closed.filter(x => x.pnl > 0).length;
+        const net = h.reduce((s, x) => s + (x.pnl || 0), 0);
+        const worst = h.reduce((m, x) => Math.min(m, x.pnl || 0), 0);
+        appendIpAiMsg(`Liquidity Sweep Paper Log:\n• Total Trades: ${h.length} (${closed.length} closed)\n• Win Rate: ${closed.length ? Math.round((wins / closed.length) * 100) + '%' : '--'}\n• Net Paper P&L: ₹${net.toLocaleString('en-IN')}\n• Worst Single Loss: ₹${worst.toLocaleString('en-IN')}`);
+        return;
+      }
+
+      appendIpAiMsg(`I'm monitoring ${lsState.indexSymbol} ${lsState.strike || '--'} ${lsState.optType} live.\nTry asking:\n• "Dhan status" (tests live token & errors)\n• "Current Fibo" (exact 0.50 & 0.70 levels)\n• "Best setup" (top 3 AI Regime signals)\n• "Trade log" (win rate & paper P&L)`);
     }
 
     // =========================================================
@@ -5581,5 +5723,38 @@
       if (window.lucide) lucide.createIcons();
     });
   </script>
+
+  <!-- IN-PAGE AI DIAGNOSTIC & STRATEGY CHAT ASSISTANT -->
+  <button id="ipAiFab" type="button" onclick="toggleIpAiChat()" class="fixed bottom-4 right-4 z-40 flex items-center gap-2 rounded-full bg-gradient-to-r from-[#bf5af2] to-[#0a84ff] px-4 py-2.5 text-xs font-bold text-white shadow-[0_8px_28px_rgba(10,132,255,0.45)] hover:opacity-95 transition">
+    <span class="h-2 w-2 rounded-full bg-white animate-pulse"></span>Ask AI
+  </button>
+
+  <div id="ipAiDrawer" class="fixed bottom-16 right-4 z-50 hidden w-[340px] max-w-[92vw] rounded-2xl bg-[#111115]/95 backdrop-blur-xl border border-zinc-700/80 shadow-2xl flex flex-col overflow-hidden">
+    <div class="flex items-center justify-between px-3.5 py-2.5 border-b border-zinc-800 bg-zinc-950/70">
+      <div>
+        <div class="text-xs font-bold text-white flex items-center gap-1.5">
+          <span class="h-2 w-2 rounded-full bg-[#30d158]"></span>IndiaPulse In-Web AI
+        </div>
+        <div class="text-[10px] text-zinc-400">Live diagnostics, Fibo, Dhan &amp; trade log helper</div>
+      </div>
+      <button type="button" onclick="toggleIpAiChat()" class="rounded-full bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300 hover:text-white">&times;</button>
+    </div>
+    <div id="ipAiMessages" class="p-3 space-y-2.5 max-h-[300px] overflow-y-auto text-xs">
+      <div class="rounded-xl bg-zinc-900 border border-zinc-800 p-2.5 text-zinc-200">
+        Ask me anything about what's happening on screen — e.g. <span class="text-[#64d2ff]">"why is AI Regime 0?"</span>, <span class="text-[#64d2ff]">"dhan status"</span>, <span class="text-[#64d2ff]">"current fibo"</span>, <span class="text-[#64d2ff]">"my trade history"</span>, or <span class="text-[#64d2ff]">"best setup"</span>.
+      </div>
+    </div>
+    <div class="px-3 py-1.5 border-t border-zinc-800/80 flex flex-wrap gap-1.5 bg-zinc-950/40">
+      <button type="button" onclick="sendIpAiQuick('Dhan status & errors?')" class="rounded-full bg-zinc-900 border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white">Dhan Status</button>
+      <button type="button" onclick="sendIpAiQuick('Current Fibo & target?')" class="rounded-full bg-zinc-900 border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white">Current Fibo</button>
+      <button type="button" onclick="sendIpAiQuick('Best AI Regime setup?')" class="rounded-full bg-zinc-900 border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white">Best Setup</button>
+      <button type="button" onclick="sendIpAiQuick('Trade history summary')" class="rounded-full bg-zinc-900 border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:text-white">Trade Log</button>
+    </div>
+    <form onsubmit="submitIpAiChat(event)" class="p-2.5 border-t border-zinc-800 flex items-center gap-2 bg-zinc-950/70">
+      <input id="ipAiInput" type="text" placeholder="Ask about any issue or setup..." class="flex-1 rounded-xl bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:border-[#0a84ff] outline-none" />
+      <button type="submit" class="rounded-xl bg-[#0a84ff] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500">Send</button>
+    </form>
+  </div>
+
 </body>
 </html>
